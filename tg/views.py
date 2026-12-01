@@ -36,6 +36,12 @@ SELECTED = parse_style(config.SELECTED_STYLE)
 SELECTED_BG = parse_bg(config.SELECTED_STYLE)
 
 
+def edited_mark() -> str:
+    mark = config.MSG_FLAGS.get("edited", "✱").replace("\ufe0f", "")
+    mark = truncate_to_len(mark, 1)
+    return mark if string_len_dwc(mark) == 1 else "✱"
+
+
 def selected_color(fg: int, is_selected: bool) -> int:
     if not is_selected:
         return get_color(fg, -1)
@@ -454,9 +460,6 @@ class MsgView:
             log.info("state: %s", state)
             state_type = state["@type"]
             flags.append(self.states.get(state_type, state_type))
-        if msg_proxy.msg["edit_date"]:
-            flags.append("edited")
-
         if not flags:
             return ""
         return " ".join(config.MSG_FLAGS.get(flag, flag) for flag in flags)
@@ -558,7 +561,8 @@ class MsgView:
 
         bar: Line = [(config.MSG_GUTTER, GUTTER), (" ", 0)]
         first = body[0] if body else []
-        rows = [[(f" {time} ", TIME)] + bar + first]
+        edited = edited_mark() if msg_proxy.msg.get("edit_date") else " "
+        rows = [[(f" {time}", TIME), (edited, FLAGS | BOLD)] + bar + first]
         rows += [[(" " * TIME_GUTTER, INDENT)] + bar + row for row in body[1:]]
         return rows, user
 

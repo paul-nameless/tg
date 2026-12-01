@@ -119,6 +119,19 @@ class MsgRowsTest(unittest.TestCase):
         texts = [row_text(r) for r in self.rows(self.view(), text_msg("hello\nworld"))]
         self.assertEqual(texts, [" 21:58 ┊ hello", "       ┊ world"])
 
+    def test_edited_mark_between_time_and_gutter(self) -> None:
+        msg = text_msg("hi\nthere")
+        msg.msg["edit_date"] = 1
+        with patch.object(config, "MSG_FLAGS", {}):
+            texts = [row_text(r) for r in self.rows(self.view(), msg)]
+        self.assertEqual(texts, [" 21:58✱┊ hi", "       ┊ there"])
+        with patch.object(config, "MSG_FLAGS", {"edited": "✏️"}):
+            self.assertEqual(row_text(self.rows(self.view(), msg)[0]), " 21:58✏┊ hi")
+        with patch.object(config, "MSG_FLAGS", {"edited": "📝"}):
+            self.assertEqual(row_text(self.rows(self.view(), msg)[0]), " 21:58✱┊ hi")
+        with patch.object(config, "MSG_FLAGS", {"edited": "E"}):
+            self.assertEqual(row_text(self.rows(self.view(), msg)[0]), " 21:58E┊ hi")
+
     def test_flags_follow_first_line(self) -> None:
         view = self.view()
         view._get_flags = lambda msg_proxy: "E"  # type: ignore[method-assign]
