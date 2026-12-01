@@ -125,6 +125,14 @@ class MsgRowsTest(unittest.TestCase):
         rows = self.rows(view, text_msg("hi\nthere"))
         self.assertEqual(rows[0][-1], (" E", FLAGS))
 
+    def test_flags_skip_reply_quote(self) -> None:
+        view = self.view(width=30)
+        view._get_flags = lambda msg_proxy: "✓✓"  # type: ignore[method-assign]
+        view._reply_line = lambda msg_proxy, width: [("> " + "q" * (width - 2), 0)]  # type: ignore[method-assign]
+        texts = [row_text(r) for r in self.rows(view, text_msg("hi"))]
+        self.assertEqual(len(texts), 2)
+        self.assertTrue(texts[1].endswith("hi ✓✓"))
+
     def test_rows_fit_pane(self) -> None:
         for width in (20, 50, 80):
             rows = self.rows(self.view(width=width), text_msg("word " * 40))

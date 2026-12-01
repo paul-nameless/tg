@@ -64,7 +64,7 @@ def get_color(fg: int, bg: int) -> int:
         size = len(COLOR_PAIRS)
         try:
             curses.init_pair(size, fg, bg)
-        except curses.error:
+        except (curses.error, ValueError):
             # If curses.use_default_colors() failed during the initialization
             # of curses, then using -1 as fg or bg will fail as well, which
             # we need to handle with fallback-defaults:
@@ -75,9 +75,9 @@ def get_color(fg: int, bg: int) -> int:
 
             try:
                 curses.init_pair(size, fg, bg)
-            except curses.error:
+            except (curses.error, ValueError):
                 # If this fails too, colors are probably not supported
-                pass
+                size = 0
         COLOR_PAIRS[key] = size
 
     return curses.color_pair(COLOR_PAIRS[key])

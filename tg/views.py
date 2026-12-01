@@ -495,14 +495,16 @@ class MsgView:
             url += f"\n | {description}"
         return url
 
-    def _msg_lines(self, msg_proxy: MsgProxy, width: int) -> list[Line]:
+    def _msg_lines(self, msg_proxy: MsgProxy, width: int, flags: str) -> list[Line]:
         lines: list[Line] = []
-        if reply_line := self._reply_line(msg_proxy, width):
-            lines.append(reply_line)
         if msg_proxy.is_message and msg_proxy.is_text:
             lines += format_text(msg_proxy.text_content, msg_proxy.text_entities)
         else:
             lines += [[(line, 0)] for line in self._parse_msg(msg_proxy).split("\n")]
+        if flags:
+            lines[0] = lines[0] + [(f" {flags}", FLAGS)]
+        if reply_line := self._reply_line(msg_proxy, width):
+            lines.insert(0, reply_line)
         if caption := msg_proxy.caption:
             lines += format_text(caption, msg_proxy.caption_entities)
         extra = self._format_url(msg_proxy) + self._format_reply_markup(msg_proxy)
@@ -543,9 +545,7 @@ class MsgView:
         flags = self._get_flags(msg_proxy)
         body_width = self.w - 1 - TIME_GUTTER - 2
 
-        lines = self._msg_lines(msg_proxy, body_width)
-        if flags:
-            lines[0] = lines[0] + [(f" {flags}", FLAGS)]
+        lines = self._msg_lines(msg_proxy, body_width, flags)
         body = [row for line in lines for row in wrap_spans(line, body_width)]
         pane_limit = self.h - 2
         limit = config.MSG_MAX_LINES if not is_selected else None
