@@ -196,13 +196,14 @@ class LinkPreviewTest(unittest.TestCase):
         self.assertEqual(self.lines(photo), [" | repo"])
         self.assertEqual(self.lines({"type": {"@type": "linkPreviewTypePhoto"}}), [])
 
-    def test_long_title_and_description_are_cut(self) -> None:
-        preview = {"title": "title " * 30, "description": {"text": "word " * 100}}
-        title, description = self.lines(preview)
-        self.assertTrue(title.endswith("..."))
-        self.assertLessEqual(len(title), 3 + 37)
-        self.assertTrue(description.endswith("..."))
-        self.assertLessEqual(len(description), 3 + 2 * 37)
+    def test_long_title_and_description_fit_their_rows(self) -> None:
+        words = " ".join(["a" * 30, "b" * 30, "c" * 30, "d" * 30])
+        preview = {"title": "title " * 30, "description": {"text": words}}
+        lines = self.lines(preview)
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].endswith("...") and lines[2].endswith("..."))
+        self.assertTrue(all(line.startswith(" | ") for line in lines))
+        self.assertTrue(all(len(line) <= 40 for line in lines))
 
     def test_wide_pane_caps_characters(self) -> None:
         msg = text_msg("https://x")
@@ -211,6 +212,17 @@ class LinkPreviewTest(unittest.TestCase):
         title, description = [row_text(r) for r in MsgView._link_preview(msg, 500)]
         self.assertEqual(len(title), 3 + 80)
         self.assertEqual(len(description), 3 + 160)
+
+    def test_title_without_spaces_keeps_its_text(self) -> None:
+        lines = self.lines({"site_name": "YouTube", "title": "日本語のタイトル" * 5})
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith(" | YouTube: 日本語"))
+        self.assertLessEqual(string_len_dwc(lines[0]), 40)
+
+    def test_null_description_text(self) -> None:
+        self.assertEqual(
+            self.lines({"title": "t", "description": {"text": None}}), [" | t"]
+        )
 
 
 class CollectTest(unittest.TestCase):

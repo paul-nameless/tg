@@ -492,18 +492,26 @@ class MsgView:
         if not msg_proxy.is_text or not web:
             return []
         name, title = web.get("site_name", ""), web.get("title", "")
-        description = (web.get("description") or {}).get("text", "")
+        description = (web.get("description") or {}).get("text") or ""
         parts = (
             (": ".join(part for part in (name, title) if part), 1, PREVIEW_TITLE, 0),
             (description, PREVIEW_ROWS, PREVIEW_DESCRIPTION, DIM),
         )
         lines: list[Line] = []
+        row_width = max(width - 3, 4)
         for text, rows, chars, style in parts:
-            if text := " ".join(text.split()):
-                limit = max(min(rows * (width - 3), chars) - 3, 1)
-                if string_len_dwc(text) > limit + 3:
-                    text = truncate_to_len(text, limit) + "..."
-                lines.append([(f" | {text}", style)])
+            if not (text := " ".join(text.split())):
+                continue
+            if string_len_dwc(text) > chars:
+                text = truncate_to_len(text, chars - 3) + "..."
+            if rows == 1 and string_len_dwc(text) > row_width:
+                text = truncate_to_len(text, row_width - 3) + "..."
+            wrapped = wrap_spans([(text, style)], row_width)
+            if len(wrapped) > rows:
+                wrapped = wrapped[:rows]
+                last = "".join(part for part, _ in wrapped[-1])
+                wrapped[-1] = [(truncate_to_len(last, row_width - 3) + "...", style)]
+            lines += [[(" | ", style)] + row for row in wrapped]
         return lines
 
     def _msg_lines(self, msg_proxy: MsgProxy, width: int, flags: str) -> list[Line]:
