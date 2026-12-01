@@ -1,0 +1,194 @@
+import unittest
+from datetime import date, datetime, timedelta
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+from tg import config
+from tg.msg import MsgProxy
+from tg.utils import string_len_dwc, wrap_spans
+from tg.views import BOLD, FLAGS, UNDERLINE, MsgView, format_text
+
+
+def row_text(row: list[tuple[str, int]]) -> str:
+    return "".join(text for text, _ in row)
+
+
+def text_msg(text: str, entities: list[dict[str, Any]] | None = None) -> MsgProxy:
+    return MsgProxy(
+        {
+            "@type": "message",
+            "id": 1,
+            "chat_id": 1,
+            "date": int(datetime(2026, 12, 1, 21, 58, 23).timestamp()),
+            "sender_id": {},
+            "content": {
+                "@type": "messageText",
+                "text": {"text": text, "entities": entities or []},
+            },
+        }
+    )
+
+
+def entity(kind: str, offset: int, length: int, **extra: Any) -> dict[str, Any]:
+    return {"offset": offset, "length": length, "type": {"@type": kind, **extra}}
+
+
+class WrapSpansTest(unittest.TestCase):
+    def test_breaks_at_spaces(self) -> None:
+        rows = wrap_spans([("one two three", 0)], 8)
+        self.assertEqual([row_text(r) for r in rows], ["one two", "three"])
+
+    def test_hard_breaks_long_words(self) -> None:
+        rows = wrap_spans([("abcdefghij", 0)], 4)
+        self.assertEqual([row_text(r) for r in rows], ["abcd", "efgh", "ij"])
+
+    def test_wide_chars_never_exceed_width(self) -> None:
+        rows = wrap_spans([("日本語 日本語", 0)], 5)
+        self.assertTrue(all(string_len_dwc(row_text(r)) <= 5 for r in rows))
+        self.assertEqual("".join(row_text(r) for r in rows), "日本語日本語")
+
+    def test_keeps_styles_across_break(self) -> None:
+        rows = wrap_spans([("plain ", 0), ("bold words", BOLD)], 10)
+        self.assertEqual(rows, [[("plain ", 0), ("bold", BOLD)], [("words", BOLD)]])
+
+    def test_no_blank_rows_from_extra_spaces(self) -> None:
+        for text, width in (("a  b", 1), ("ab  cd", 2), ("x     y", 3)):
+            rows = wrap_spans([(text, 0)], width)
+            self.assertTrue(all(row_text(r).strip() for r in rows), (text, rows))
+
+    def test_keeps_leading_indent(self) -> None:
+        rows = wrap_spans([("    code", 0)], 20)
+        self.assertEqual([row_text(r) for r in rows], ["    code"])
+
+    def test_empty_line_is_one_row(self) -> None:
+        self.assertEqual(wrap_spans([], 10), [[]])
+
+
+class FormatTextTest(unittest.TestCase):
+    def test_keeps_newlines_and_blank_lines(self) -> None:
+        lines = format_text("a\n\nb", [])
+        self.assertEqual([row_text(line) for line in lines], ["a", "", "b"])
+
+    def test_entity_offsets_are_utf16(self) -> None:
+        lines = format_text("👍 hi", [entity("textEntityTypeBold", 3, 2)])
+        self.assertEqual(lines, [[("👍 ", 0), ("hi", BOLD)]])
+
+    def test_text_url_is_underlined_without_target(self) -> None:
+        lines = format_text(
+            "see docs\nok",
+            [entity("textEntityTypeTextUrl", 4, 4, url="https://example.com")],
+        )
+        self.assertEqual(lines, [[("see ", 0), ("docs", UNDERLINE)], [("ok", 0)]])
+
+    def test_tabs_and_carriage_returns(self) -> None:
+        lines = format_text("a\tb\r\nc", [])
+        self.assertEqual([row_text(line) for line in lines], ["a    b", "c"])
+
+
+class MsgRowsTest(unittest.TestCase):
+    def view(self, width: int = 80, height: int = 20) -> MsgView:
+        view = MsgView.__new__(MsgView)
+        view.h, view.w = height, width
+        view.model = MagicMock()
+        view.model.users.get_user_label.return_value = "Bro"
+        view._get_flags = lambda msg_proxy: ""  # type: ignore[method-assign]
+        return view
+
+    def rows(
+        self, view: MsgView, msg: MsgProxy, selected: bool = False
+    ) -> list[list[tuple[str, int]]]:
+        rows, _ = view._msg_rows(msg, selected)
+        return rows
+
+    def test_time_gutter_aligns_all_lines(self) -> None:
+        texts = [row_text(r) for r in self.rows(self.view(), text_msg("hello\nworld"))]
+        self.assertEqual(texts, [" 21:58 ┊ hello", "       ┊ world"])
+
+    def test_flags_follow_first_line(self) -> None:
+        view = self.view()
+        view._get_flags = lambda msg_proxy: "E"  # type: ignore[method-assign]
+        rows = self.rows(view, text_msg("hi\nthere"))
+        self.assertEqual(rows[0][-1], (" E", FLAGS))
+
+    def test_rows_fit_pane(self) -> None:
+        for width in (20, 50, 80):
+            rows = self.rows(self.view(width=width), text_msg("word " * 40))
+            self.assertTrue(all(string_len_dwc(row_text(r)) < width for r in rows))
+
+    def test_long_msg_collapses_unless_selected(self) -> None:
+        msg = text_msg("\n".join(str(i) for i in range(15)))
+        view = self.view()
+        with patch.object(config, "MSG_MAX_LINES", 5):
+            rows = self.rows(view, msg)
+            self.assertEqual(len(rows), 5)
+            self.assertTrue(row_text(rows[-1]).endswith("… +11 lines"))
+            self.assertEqual(len(self.rows(view, msg, selected=True)), 15)
+
+    def test_selected_msg_and_name_fit_pane(self) -> None:
+        msg = text_msg("\n".join(str(i) for i in range(50)))
+        view = self.view(height=10)
+        self.assertEqual(len(self.rows(view, msg, selected=True)), 8)
+        items = view._collect_msgs_to_draw(0, [(0, msg.msg)], 0)
+        self.assertEqual([(len(r), line) for r, _, line, _ in items], [(9, 1)])
+
+
+class CollectTest(unittest.TestCase):
+    def collect(
+        self, days_ago: list[int], senders: list[int], height: int = 20
+    ) -> list[tuple[str, int]]:
+        view = MsgView.__new__(MsgView)
+        view.h, view.w = height, 60
+        view.model = MagicMock()
+        view.model.users.get_user_label.side_effect = lambda s: f"U{s}"
+        view._get_flags = lambda msg_proxy: ""  # type: ignore[method-assign]
+        noon = datetime.combine(date.today(), datetime.min.time()).replace(hour=12)
+        msgs = []
+        for i, (ago, sender) in enumerate(zip(days_ago, senders)):
+            msg = text_msg(f"m{i}").msg
+            msg["date"] = int((noon - timedelta(days=ago)).timestamp())
+            msg["sender_id"] = {"user_id": sender}
+            msgs.append((i, msg))
+        with patch.object(config, "TODAY_LABEL", "Today"):
+            items = view._collect_msgs_to_draw(0, msgs, 0)
+        lines = []
+        for rows, _, line, _ in sorted(items, key=lambda item: item[2]):
+            lines += [(row_text(row).strip(), line + i) for i, row in enumerate(rows)]
+        return lines
+
+    def screen(self, *args: Any, **kwargs: Any) -> list[str]:
+        return [text for text, _ in self.collect(*args, **kwargs)]
+
+    def test_name_line_only_when_sender_changes(self) -> None:
+        screen = self.screen([0, 0, 0, 0], [2, 2, 1, 1])
+        self.assertEqual(
+            screen,
+            [
+                "Today",
+                "U1",
+                "12:00 ┊ m3",
+                "12:00 ┊ m2",
+                "U2",
+                "12:00 ┊ m1",
+                "12:00 ┊ m0",
+            ],
+        )
+
+    def test_day_separator_and_name_after_it(self) -> None:
+        older = (date.today() - timedelta(days=2)).strftime(config.DATE_FORMAT)
+        screen = self.screen([0, 2], [1, 1])
+        self.assertEqual(
+            screen, [older, "U1", "12:00 ┊ m1", "Today", "U1", "12:00 ┊ m0"]
+        )
+
+    def test_top_message_gets_name_when_it_fits(self) -> None:
+        screen = self.screen([0] * 10, [1] * 10, height=5)
+        self.assertEqual(screen, ["U1", "12:00 ┊ m2", "12:00 ┊ m1", "12:00 ┊ m0"])
+
+    def test_rows_are_unique_and_below_title(self) -> None:
+        lines = [line for _, line in self.collect([0, 1, 2, 3], [1, 2, 1, 2], height=7)]
+        self.assertTrue(all(line >= 1 for line in lines))
+        self.assertEqual(len(lines), len(set(lines)))
+
+
+if __name__ == "__main__":
+    unittest.main()

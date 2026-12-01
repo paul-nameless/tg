@@ -264,6 +264,56 @@ def truncate_to_len(string: str, width: int) -> str:
     return out_string
 
 
+Span = tuple[str, int]
+
+
+def _join_spans(chars: list[tuple[str, int]]) -> list[Span]:
+    spans: list[Span] = []
+    for char, style in chars:
+        if spans and spans[-1][1] == style:
+            spans[-1] = (spans[-1][0] + char, style)
+        else:
+            spans.append((char, style))
+    return spans
+
+
+def wrap_spans(spans: list[Span], width: int) -> list[list[Span]]:
+    """Word-wrap one line of styled spans into rows of at most `width` columns"""
+    width = max(width, 1)
+    chars = [(char, style) for text, style in spans for char in text]
+    rows: list[list[tuple[str, int]]] = []
+    row: list[tuple[str, int]] = []
+    row_width = 0
+    space = -1
+    for char, style in chars:
+        char_len = char_width(char)
+        if row and row_width + char_len > width:
+            if char == " ":
+                rows.append(row)
+                row, row_width, space = [], 0, -1
+                continue
+            if space >= 0:
+                rows.append(row[:space])
+                row = row[space + 1 :]
+            else:
+                rows.append(row)
+                row = []
+            row_width = sum(char_width(c) for c, _ in row)
+            space = -1
+            if row and row_width + char_len > width:
+                rows.append(row)
+                row, row_width = [], 0
+        if char == " ":
+            if not row and rows:
+                continue
+            if any(c != " " for c, _ in row):
+                space = len(row)
+        row.append((char, style))
+        row_width += char_len
+    rows.append(row)
+    return [_join_spans(r) for r in rows]
+
+
 def copy_to_clipboard(text: str) -> None:
     subprocess.run(config.COPY_CMD, text=True, input=text, shell=True, check=False)
 

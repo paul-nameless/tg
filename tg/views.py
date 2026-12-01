@@ -5,21 +5,80 @@ from datetime import date, datetime
 from typing import Any, cast
 
 from tg import config
-from tg.colors import bold, cyan, get_color, magenta, parse_style, white, yellow
+from tg.colors import (
+    bold,
+    cyan,
+    get_color,
+    green,
+    magenta,
+    parse_bg,
+    parse_style,
+    white,
+    yellow,
+)
 from tg.models import Model, UserModel
 from tg.msg import MsgProxy
 from tg.tdlib import ChatType, get_chat_type, is_group
 from tg.utils import (
+    Span,
     get_color_by_str,
     num,
     reshape_rtl,
     string_len_dwc,
     truncate_to_len,
+    wrap_spans,
 )
 
 log = logging.getLogger(__name__)
 
 SELECTED = parse_style(config.SELECTED_STYLE)
+SELECTED_BG = parse_bg(config.SELECTED_STYLE)
+
+
+def selected_color(fg: int, is_selected: bool) -> int:
+    if not is_selected:
+        return get_color(fg, -1)
+    bg = -1 if SELECTED_BG is None else SELECTED_BG
+    return get_color(fg, bg) | SELECTED
+
+
+Line = list[Span]
+
+BOLD = 1
+ITALIC = 2
+UNDERLINE = 4
+CODE = 8
+DIM = 16
+TIME = 32
+NAME = 64
+FLAGS = 128
+INDENT = 256
+GUTTER = 512
+
+STYLE_ATTRS = (
+    (BOLD, curses.A_BOLD),
+    (ITALIC, getattr(curses, "A_ITALIC", 0)),
+    (UNDERLINE, curses.A_UNDERLINE),
+    (DIM, curses.A_DIM),
+)
+
+ENTITY_STYLES = {
+    "textEntityTypeBold": BOLD,
+    "textEntityTypeItalic": ITALIC,
+    "textEntityTypeUnderline": UNDERLINE,
+    "textEntityTypeCode": CODE,
+    "textEntityTypePre": CODE,
+    "textEntityTypePreCode": CODE,
+    "textEntityTypeUrl": UNDERLINE,
+    "textEntityTypeTextUrl": UNDERLINE,
+    "textEntityTypeEmailAddress": UNDERLINE,
+    "textEntityTypeSpoiler": DIM,
+    "textEntityTypeBlockQuote": ITALIC,
+    "textEntityTypeExpandableBlockQuote": ITALIC,
+}
+
+TIME_GUTTER = 7
+
 
 MAX_KEYBINDING_LENGTH = 5
 MULTICHAR_KEYBINDINGS = (
@@ -224,29 +283,16 @@ class ChatView:
             self.win.resize(self.h, self.w)
 
     def _msg_color(self, is_selected: bool = False) -> int:
-        color = get_color(white, -1)
-        if is_selected:
-            return color | SELECTED
-        return color
+        return selected_color(white, is_selected)
 
     def _unread_color(self, is_selected: bool = False) -> int:
-        color = get_color(magenta, -1)
-        if is_selected:
-            return color | SELECTED
-        return color
+        return selected_color(magenta, is_selected)
 
     def _chat_attributes(
         self, is_selected: bool, title: str, user: str | None
     ) -> tuple[int, ...]:
-        attrs = (
-            get_color(cyan, -1),
-            get_color(get_color_by_str(title), -1),
-            get_color(get_color_by_str(user or ""), -1),
-            self._msg_color(is_selected),
-        )
-        if is_selected:
-            return tuple(attr | SELECTED for attr in attrs)
-        return attrs
+        colors = (cyan, get_color_by_str(title), get_color_by_str(user or ""), white)
+        return tuple(selected_color(color, is_selected) for color in colors)
 
     def draw(
         self, current: int, chats: list[dict[str, Any]], title: str = "Chats"
@@ -271,6 +317,8 @@ class ChatView:
             flags = self._get_flags(chat)
             flags_len = string_len_dwc(flags)
 
+            if is_selected and SELECTED_BG is not None:
+                self.win.addstr(i, 0, " " * width, self._msg_color(True))
             if flags:
                 self.win.addstr(
                     i,
@@ -412,21 +460,23 @@ class MsgView:
             return ""
         return " ".join(config.MSG_FLAGS.get(flag, flag) for flag in flags)
 
-    def _format_reply_msg(
-        self, chat_id: int, msg: str, reply_to: int, width_limit: int
-    ) -> str:
-        _msg = self.model.msgs.get_message(chat_id, reply_to)
+    def _reply_line(self, msg_proxy: MsgProxy, width: int) -> Line | None:
+        reply_to = msg_proxy.reply_msg_id
+        if not reply_to:
+            return None
+        _msg = self.model.msgs.get_message(msg_proxy.chat_id, reply_to)
         if not _msg:
-            return msg
+            return None
         reply_msg = MsgProxy(_msg)
-        if reply_msg_content := self._parse_msg(reply_msg):
-            reply_sender = self.model.users.get_user_label(reply_msg.sender_id)
-            sender_name = f" {reply_sender}:" if reply_sender else ""
-            reply_line = f">{sender_name} {reply_msg_content}"
-            if len(reply_line) >= width_limit:
-                reply_line = f"{reply_line[: width_limit - 4]}..."
-            msg = f"{reply_line}\n{msg}"
-        return msg
+        reply_msg_content = self._parse_msg(reply_msg)
+        if not reply_msg_content:
+            return None
+        reply_sender = self.model.users.get_user_label(reply_msg.sender_id)
+        sender_name = f" {reply_sender}:" if reply_sender else ""
+        reply_line = f">{sender_name} {reply_msg_content}".replace("\n", " ")
+        if string_len_dwc(reply_line) > width:
+            reply_line = f"{truncate_to_len(reply_line, width - 3)}..."
+        return [(reply_line, DIM)]
 
     @staticmethod
     def _format_url(msg_proxy: MsgProxy) -> str:
@@ -438,23 +488,25 @@ class MsgView:
             return f"\n | photo: {web['url']}"
         name = web["site_name"]
         title = web["title"]
-        description = web["description"]["text"].replace("\n", "")
+        description = web["description"]["text"].replace("\n", " ")
         url = f"\n | {name}: {title}"
         if description:
             url += f"\n | {description}"
         return url
 
-    def _format_msg(self, msg_proxy: MsgProxy, width_limit: int) -> str:
-        msg = self._parse_msg(msg_proxy)
+    def _msg_lines(self, msg_proxy: MsgProxy, width: int) -> list[Line]:
+        lines: list[Line] = []
+        if reply_line := self._reply_line(msg_proxy, width):
+            lines.append(reply_line)
+        if msg_proxy.is_message and msg_proxy.is_text:
+            lines += format_text(msg_proxy.text_content, msg_proxy.text_entities)
+        else:
+            lines += [[(line, 0)] for line in self._parse_msg(msg_proxy).split("\n")]
         if caption := msg_proxy.caption:
-            msg += "\n" + caption.replace("\n", " ")
-        msg += self._format_url(msg_proxy)
-        if reply_to := msg_proxy.reply_msg_id:
-            msg = self._format_reply_msg(msg_proxy.chat_id, msg, reply_to, width_limit)
-        if reply_markup := self._format_reply_markup(msg_proxy):
-            msg += reply_markup
-
-        return msg
+            lines += format_text(caption, msg_proxy.caption_entities)
+        extra = self._format_url(msg_proxy) + self._format_reply_markup(msg_proxy)
+        lines += [[(line, 0)] for line in extra.split("\n")[1:]]
+        return lines
 
     @staticmethod
     def _format_reply_markup(msg_proxy: MsgProxy) -> str:
@@ -477,12 +529,44 @@ class MsgView:
             msg += "|"
         return msg
 
+    def _name_row(self, user: str) -> Line | None:
+        if not user:
+            return None
+        return [(" " + truncate_to_len(user, max(self.w - 2, 0)), NAME | BOLD)]
+
+    def _msg_rows(
+        self, msg_proxy: MsgProxy, is_selected: bool
+    ) -> tuple[list[Line], str]:
+        time = msg_proxy.date.strftime("%H:%M")
+        user = self.model.users.get_user_label(msg_proxy.sender_id)
+        flags = self._get_flags(msg_proxy)
+        body_width = self.w - 1 - TIME_GUTTER - 2
+
+        lines = self._msg_lines(msg_proxy, body_width)
+        if flags:
+            lines[0] = lines[0] + [(f" {flags}", FLAGS)]
+        body = [row for line in lines for row in wrap_spans(line, body_width)]
+        pane_limit = self.h - 2
+        limit = config.MSG_MAX_LINES if not is_selected else None
+        if limit is None or limit > pane_limit:
+            limit = pane_limit
+        if limit >= 1 and len(body) > limit:
+            hidden = len(body) - limit + 1
+            more = truncate_to_len(f"… +{hidden} lines", body_width)
+            body = body[: limit - 1] + [[(more, DIM)]]
+
+        bar: Line = [(config.MSG_GUTTER, GUTTER), (" ", 0)]
+        first = body[0] if body else []
+        rows = [[(f" {time} ", TIME)] + bar + first]
+        rows += [[(" " * TIME_GUTTER, INDENT)] + bar + row for row in body[1:]]
+        return rows, user
+
     def _collect_msgs_to_draw(
         self,
         current_msg_idx: int,
         msgs: list[tuple[int, dict[str, Any]]],
         min_msg_padding: int,
-    ) -> list[tuple[tuple[str, ...], bool, int]]:
+    ) -> list[tuple[list[Line], bool, int, str]]:
         """
         Tries to collect list of messages that will satisfy `min_msg_padding`
         theshold. Long messages could prevent other messages from displaying on
@@ -492,19 +576,23 @@ class MsgView:
         message could be visible on the screen.
         """
         selected_item_idx: int | None = None
-        collected_items: list[tuple[tuple[str, ...], bool, int]] = []
+        collected_items: list[tuple[list[Line], bool, int, str]] = []
         screen_overflow = False
         today = date.today()
+        proxies = [MsgProxy(msg) for _, msg in msgs]
         for ignore_before in range(len(msgs)):
             if selected_item_idx is not None:
                 break
             collected_items = []
             screen_overflow = False
             line_num = self.h
+            top: tuple[int, Line | None, bool] | None = None
             newer_day: date | None = None
-            for msg_idx, msg_item in msgs[ignore_before:]:
+            for pos in range(ignore_before, len(msgs)):
+                msg_idx = msgs[pos][0]
                 is_selected_msg = current_msg_idx == msg_idx
-                msg_proxy = MsgProxy(msg_item)
+                msg_proxy = proxies[pos]
+                older = proxies[pos + 1] if pos + 1 < len(msgs) else None
                 day = msg_proxy.date.date()
                 if newer_day is not None and day != newer_day:
                     line_num -= 1
@@ -512,56 +600,46 @@ class MsgView:
                         screen_overflow = True
                         break
                     collected_items.append(
-                        (self._day_separator(newer_day, today), False, line_num)
+                        (self._day_separator(newer_day, today), False, line_num, "")
                     )
                 newer_day = day
-                dt = msg_proxy.date.strftime("%H:%M:%S")
-                user_id_item = msg_proxy.sender_id
-
-                user_id = self.model.users.get_user_label(user_id_item)
-                flags = self._get_flags(msg_proxy)
-                if user_id and flags:
-                    # if not channel add space between name and flags
-                    flags = f" {flags}"
-                label_elements = f" {dt} ", user_id, flags
-                label_len = sum(string_len_dwc(e) for e in label_elements)
-
-                msg = self._format_msg(msg_proxy, width_limit=self.w - label_len - 1)
-                elements = *label_elements, f" {msg}"
-                needed_lines = 0
-                for i, msg_line in enumerate(msg.split("\n")):
-                    # count wide character utf-8 symbols that take > 1 bytes to
-                    # print it causes invalid offset
-                    line_len = string_len_dwc(msg_line)
-
-                    # first line cotains msg lable, e.g user name, date
-                    if i == 0:
-                        line_len += label_len
-
-                    needed_lines += (line_len // self.w) + 1
-
-                line_num -= needed_lines
-                if line_num < 0:
+                show_name = (
+                    older is None
+                    or older.date.date() != day
+                    or older.sender_id != msg_proxy.sender_id
+                )
+                body, user = self._msg_rows(msg_proxy, is_selected_msg)
+                name_row = self._name_row(user)
+                rows = [name_row] + body if show_name and name_row else body
+                if line_num - len(rows) < 1:
                     screen_overflow = True
-                    tail_lines = needed_lines + line_num - 1
-                    # try preview long message that did fit in the screen
-                    if tail_lines > 0 and not is_selected_msg:
-                        limit = self.w * tail_lines
-                        tail_chatacters = len(msg) - limit - 3
-                        elements = (
-                            "",
-                            "",
-                            "",
-                            f" ...{msg[tail_chatacters:]}",
-                        )
-                        collected_items.append((elements, is_selected_msg, 0))
+                    visible = line_num - 1
+                    if visible > 0 and not is_selected_msg:
+                        if name_row and visible > 1:
+                            preview = [name_row] + body[-(visible - 1) :]
+                        else:
+                            preview = body[-visible:]
+                        collected_items.append((preview, False, 1, user))
                     break
-                collected_items.append((elements, is_selected_msg, line_num))
+                line_num -= len(rows)
+                top = (len(collected_items), name_row, rows is body)
+                collected_items.append((rows, is_selected_msg, line_num, user))
                 if is_selected_msg:
                     selected_item_idx = len(collected_items) - 1
+            if top is not None:
+                idx, name_row, nameless = top
+                rows, is_selected_msg, line_num_top, user = collected_items[idx]
+                is_last = idx == len(collected_items) - 1
+                if nameless and name_row and is_last:
+                    if line_num_top > 1:
+                        line_num_top -= 1
+                        rows = [name_row] + rows
+                    elif not is_selected_msg:
+                        rows = [name_row] + rows[1:]
+                    collected_items[idx] = (rows, is_selected_msg, line_num_top, user)
             if newer_day is not None and not screen_overflow and line_num > 1:
                 collected_items.append(
-                    (self._day_separator(newer_day, today), False, line_num - 1)
+                    (self._day_separator(newer_day, today), False, line_num - 1, "")
                 )
             if (
                 # ignore first and last msg
@@ -574,11 +652,11 @@ class MsgView:
 
         return collected_items
 
-    def _day_separator(self, day: date, today: date) -> tuple[str, ...]:
+    def _day_separator(self, day: date, today: date) -> list[Line]:
         width = max(self.w - 1, 0)
         label = truncate_to_len(day_label(day, today), width)
         padding = (width - string_len_dwc(label)) // 2
-        return (" " * padding + label, "", "", "")
+        return [[(" " * padding + label, TIME)]]
 
     def draw(
         self,
@@ -595,31 +673,17 @@ class MsgView:
         if not msgs_to_draw:
             log.error("Can't collect message for drawing!")
 
-        for elements, selected, line_num in msgs_to_draw:
-            column = 0
-            user = elements[1]
-            for attr, elem in zip(self._msg_attributes(selected, user), elements):
-                if not elem:
-                    continue
-                lines = (column + string_len_dwc(elem)) // self.w
-                last_line = self.h == line_num + lines
-                # work around agaist curses behaviour, when you cant write
-                # char to the lower right coner of the window
-                # see https://stackoverflow.com/questions/21594778/how-to-fill-to-lower-right-corner-in-python-curses/27517397#27517397
-                if last_line:
-                    start, stop = 0, self.w - column
-                    for i in range(lines):
-                        # insstr does not wraps long strings
-                        self.win.insstr(
-                            line_num + i,
-                            column if not i else 0,
-                            elem[start:stop],
-                            attr,
-                        )
-                        start, stop = stop, stop + self.w
-                else:
-                    self.win.addstr(line_num, column, elem, attr)
-                column += string_len_dwc(elem)
+        for rows, selected, line_num, user in msgs_to_draw:
+            for i, row in enumerate(rows):
+                if selected and SELECTED_BG is not None:
+                    fill = " " * max(self.w - 1, 0)
+                    self.win.addstr(line_num + i, 0, fill, selected_color(white, True))
+                column = 0
+                for text, style in row:
+                    if text and not style & INDENT:
+                        attr = self._style_attr(style, user, selected)
+                        self.win.addstr(line_num + i, column, text, attr)
+                    column += string_len_dwc(text)
 
         self.win.addstr(0, 0, self._msg_title(chat), get_color(cyan, -1) | bold)
 
@@ -646,23 +710,67 @@ class MsgView:
 
         return f"{reshape_rtl(chat['title'])}: {status}".center(self.w)[: self.w]
 
-    def _msg_attributes(self, is_selected: bool, user: str) -> tuple[int, ...]:
-        attrs = (
-            get_color(cyan, -1),
-            get_color(get_color_by_str(user), -1),
-            get_color(yellow, -1),
-            get_color(white, -1),
-        )
-
-        if is_selected:
-            return tuple(attr | SELECTED for attr in attrs)
-        return attrs
+    @staticmethod
+    def _style_attr(style: int, user: str, is_selected: bool) -> int:
+        if style & TIME:
+            color = cyan
+        elif style & (NAME | GUTTER):
+            color = get_color_by_str(user)
+        elif style & FLAGS:
+            color = yellow
+        elif style & CODE:
+            color = green
+        else:
+            color = white
+        attr = selected_color(color, is_selected)
+        for flag, curses_attr in STYLE_ATTRS:
+            if style & flag:
+                attr |= curses_attr
+        return attr
 
     def _parse_msg(self, msg: MsgProxy) -> str:
         if msg.is_message:
             return parse_content(msg, self.model.users)
         log.debug("Unknown message type: %s", msg)
         return "unknown msg type: " + str(msg["content"])
+
+
+def _append_span(line: Line, text: str, style: int) -> None:
+    if line and line[-1][1] == style:
+        line[-1] = (line[-1][0] + text, style)
+    else:
+        line.append((text, style))
+
+
+def format_text(text: str, entities: list[dict[str, Any]]) -> list[Line]:
+    shaped = reshape_rtl(text)
+    if shaped != text:
+        text, entities = shaped, []
+    positions = [
+        i
+        for i, char in enumerate(text)
+        for _ in range(len(char.encode("utf-16-le")) // 2)
+    ]
+    positions.append(len(text))
+    styles = [0] * len(text)
+    for entity in entities:
+        offset = entity.get("offset", 0)
+        start = positions[min(offset, len(positions) - 1)]
+        end = positions[min(offset + entity.get("length", 0), len(positions) - 1)]
+        _type = entity.get("type", {})
+        style = ENTITY_STYLES.get(_type.get("@type"), 0)
+        for i in range(start, end):
+            styles[i] |= style
+
+    lines: list[Line] = [[]]
+    for char, style in zip(text, styles):
+        if char == "\n":
+            lines.append([])
+        elif char == "\t":
+            _append_span(lines[-1], "    ", style)
+        elif char != "\r":
+            _append_span(lines[-1], char, style)
+    return lines
 
 
 def get_last_msg(chat: dict[str, Any], users: UserModel) -> tuple[int | None, str]:
@@ -729,26 +837,24 @@ def parse_content(msg: MsgProxy, users: UserModel) -> str:
         for option in msg.poll_options:
             content_text += f"\n * {option['voter_count']} ({option['vote_percentage']}%) | {option['text']}"
 
-    fields = {
-        "name": msg.file_name,
-        "download": get_download(msg.local, msg.size),
-        "size": msg.human_size,
-        "duration": msg.duration,
-        "listened": format_bool(msg.is_listened),
-        "viewed": format_bool(msg.is_viewed),
-        "animated": msg.is_animated,
-        "emoji": msg.sticker_emoji,
-        "closed": msg.is_closed_poll,
-    }
-    info = ", ".join(f"{k}={v}" for k, v in fields.items() if v is not None)
-
-    return f"[{msg.content_type}: {info}]{content_text}"
-
-
-def format_bool(value: bool | None) -> str | None:
-    if value is None:
-        return None
-    return "yes" if value else "no"
+    parts = [
+        msg.content_type,
+        msg.file_name,
+        msg.sticker_emoji,
+        msg.duration,
+        msg.human_size,
+    ]
+    download = get_download(msg.local, msg.size)
+    if download == "no":
+        parts.append("↓")
+    elif download != "yes":
+        parts.append(download)
+    if msg.is_listened is False or msg.is_viewed is False:
+        parts.append("new")
+    if msg.is_closed_poll:
+        parts.append("closed")
+    info = " ".join(part for part in parts if part)
+    return f"[{info}]{content_text}"
 
 
 def get_download(local: dict[str, str | bool | int], size: int | None) -> str | None:

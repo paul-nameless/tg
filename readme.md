@@ -225,8 +225,15 @@ TODAY_LABEL = "Today"  # e.g. "Hoy", "Сегодня"
 # show the chat list next to messages, toggle with z
 CHAT_LIST_IN_MSGS = True
 
-# highlight of the selected chat/message: reverse, bold, underline, dim, standout, or combined like "bold+underline"
+# highlight of the selected chat/message: reverse, bold, underline, dim, standout,
+# bg:N for a background color (0-255, e.g. "bg:236" for dark grey), or combined like "bg:236+bold"
 SELECTED_STYLE = "reverse"
+
+# divider between the time column and the message text, e.g. "│"
+MSG_GUTTER = "┊"
+
+# collapse longer messages unless selected, None shows them in full
+MSG_MAX_LINES = 10
 
 # reshape Arabic/Persian text for terminals without BiDi support (needs tg[rtl])
 RTL_RESHAPE = False

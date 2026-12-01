@@ -34,13 +34,26 @@ STYLES = {
 }
 
 
+def _style_names(style: str) -> list[str]:
+    return style.lower().replace(" ", "").split("+")
+
+
 def parse_style(style: str) -> int:
     attr = 0
-    for name in style.lower().replace(" ", "").split("+"):
+    for name in _style_names(style):
+        if name.startswith("bg:"):
+            continue
         if name not in STYLES:
             return reverse
         attr |= STYLES[name]
     return attr
+
+
+def parse_bg(style: str) -> int | None:
+    for name in _style_names(style):
+        if name.startswith("bg:") and name[3:].isdigit():
+            return int(name[3:])
+    return None
 
 
 def get_color(fg: int, bg: int) -> int:

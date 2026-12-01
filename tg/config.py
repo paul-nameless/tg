@@ -97,6 +97,9 @@ CHAT_LIST_IN_MSGS = True
 
 SELECTED_STYLE = "reverse"
 
+MSG_MAX_LINES: int | None = 10
+MSG_GUTTER = "┊"
+
 DATE_FORMAT = "%d.%m.%Y"
 TODAY_LABEL = "Today"
 

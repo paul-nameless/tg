@@ -234,6 +234,17 @@ class MsgProxy:
         return caption["text"]
 
     @property
+    def caption_entities(self) -> list[dict[str, Any]]:
+        caption = self.msg["content"].get("caption")
+        if not caption:
+            return []
+        return caption.get("entities", [])
+
+    @property
+    def text_entities(self) -> list[dict[str, Any]]:
+        return self.msg["content"]["text"].get("entities", [])
+
+    @property
     def sticker_emoji(self) -> str | None:
         if self.content_type != "sticker":
             return None
