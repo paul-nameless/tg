@@ -85,6 +85,9 @@ ENTITY_STYLES = {
 }
 
 TIME_GUTTER = 7
+PREVIEW_ROWS = 2
+PREVIEW_TITLE = 80
+PREVIEW_DESCRIPTION = 160
 
 
 MAX_KEYBINDING_LENGTH = 5
@@ -483,20 +486,25 @@ class MsgView:
         return [(reply_line, DIM)]
 
     @staticmethod
-    def _format_url(msg_proxy: MsgProxy) -> str:
-        if not msg_proxy.is_text or "web_page" not in msg_proxy.msg["content"]:
-            return ""
-        web = msg_proxy.msg["content"]["web_page"]
-        page_type = web["type"]
-        if page_type == "photo":
-            return f"\n | photo: {web['url']}"
-        name = web["site_name"]
-        title = web["title"]
-        description = web["description"]["text"].replace("\n", " ")
-        url = f"\n | {name}: {title}"
-        if description:
-            url += f"\n | {description}"
-        return url
+    def _link_preview(msg_proxy: MsgProxy, width: int) -> list[Line]:
+        content = msg_proxy.msg["content"]
+        web = content.get("link_preview") or content.get("web_page")
+        if not msg_proxy.is_text or not web:
+            return []
+        name, title = web.get("site_name", ""), web.get("title", "")
+        description = (web.get("description") or {}).get("text", "")
+        parts = (
+            (": ".join(part for part in (name, title) if part), 1, PREVIEW_TITLE, 0),
+            (description, PREVIEW_ROWS, PREVIEW_DESCRIPTION, DIM),
+        )
+        lines: list[Line] = []
+        for text, rows, chars, style in parts:
+            if text := " ".join(text.split()):
+                limit = max(min(rows * (width - 3), chars) - 3, 1)
+                if string_len_dwc(text) > limit + 3:
+                    text = truncate_to_len(text, limit) + "..."
+                lines.append([(f" | {text}", style)])
+        return lines
 
     def _msg_lines(self, msg_proxy: MsgProxy, width: int, flags: str) -> list[Line]:
         lines: list[Line] = []
@@ -510,8 +518,9 @@ class MsgView:
             lines.insert(0, reply_line)
         if caption := msg_proxy.caption:
             lines += format_text(caption, msg_proxy.caption_entities)
-        extra = self._format_url(msg_proxy) + self._format_reply_markup(msg_proxy)
-        lines += [[(line, 0)] for line in extra.split("\n")[1:]]
+        lines += self._link_preview(msg_proxy, width)
+        markup = self._format_reply_markup(msg_proxy)
+        lines += [[(line, 0)] for line in markup.split("\n")[1:]]
         return lines
 
     @staticmethod

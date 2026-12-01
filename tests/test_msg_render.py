@@ -168,6 +168,51 @@ class MsgRowsTest(unittest.TestCase):
         self.assertEqual([(len(r), line) for r, _, line, _ in items], [(9, 1)])
 
 
+class LinkPreviewTest(unittest.TestCase):
+    def lines(self, preview: dict[str, Any], key: str = "link_preview") -> list[str]:
+        msg = text_msg("https://youtu.be/x")
+        msg.msg["content"][key] = preview
+        return [row_text(line) for line in MsgView._link_preview(msg, 40)]
+
+    def test_link_preview(self) -> None:
+        preview = {
+            "@type": "linkPreview",
+            "url": "https://youtu.be/x",
+            "site_name": "YouTube",
+            "title": "Almost Nothing",
+            "description": {"@type": "formattedText", "text": "Death\nStranding"},
+            "type": {"@type": "linkPreviewTypeEmbeddedVideoPlayer"},
+        }
+        self.assertEqual(
+            self.lines(preview), [" | YouTube: Almost Nothing", " | Death Stranding"]
+        )
+
+    def test_old_web_page_shape(self) -> None:
+        page = {"type": "article", "site_name": "GitHub", "title": "tg"}
+        self.assertEqual(self.lines(page, "web_page"), [" | GitHub: tg"])
+
+    def test_photo_shows_title_only(self) -> None:
+        photo = {"title": "repo", "type": {"@type": "linkPreviewTypePhoto"}}
+        self.assertEqual(self.lines(photo), [" | repo"])
+        self.assertEqual(self.lines({"type": {"@type": "linkPreviewTypePhoto"}}), [])
+
+    def test_long_title_and_description_are_cut(self) -> None:
+        preview = {"title": "title " * 30, "description": {"text": "word " * 100}}
+        title, description = self.lines(preview)
+        self.assertTrue(title.endswith("..."))
+        self.assertLessEqual(len(title), 3 + 37)
+        self.assertTrue(description.endswith("..."))
+        self.assertLessEqual(len(description), 3 + 2 * 37)
+
+    def test_wide_pane_caps_characters(self) -> None:
+        msg = text_msg("https://x")
+        long = {"title": "t" * 200, "description": {"text": "d" * 400}}
+        msg.msg["content"]["link_preview"] = long
+        title, description = [row_text(r) for r in MsgView._link_preview(msg, 500)]
+        self.assertEqual(len(title), 3 + 80)
+        self.assertEqual(len(description), 3 + 160)
+
+
 class CollectTest(unittest.TestCase):
     def collect(
         self, days_ago: list[int], senders: list[int], height: int = 20
