@@ -264,6 +264,37 @@ def truncate_to_len(string: str, width: int) -> str:
     return out_string
 
 
+def entity_ranges(
+    text: str, entities: list[dict[str, Any]]
+) -> list[tuple[int, int, dict[str, Any]]]:
+    """Convert TDLib entity offsets (UTF-16 code units) to python string indices"""
+    positions = [
+        i
+        for i, char in enumerate(text)
+        for _ in range(len(char.encode("utf-16-le")) // 2)
+    ]
+    positions.append(len(text))
+    last = len(positions) - 1
+    ranges = []
+    for entity in entities:
+        offset = entity.get("offset", 0)
+        start = positions[min(offset, last)]
+        end = positions[min(offset + entity.get("length", 0), last)]
+        ranges.append((start, end, entity.get("type", {})))
+    return ranges
+
+
+def entity_urls(text: str, entities: list[dict[str, Any]]) -> list[str]:
+    urls = []
+    for start, end, _type in entity_ranges(text, entities):
+        kind = _type.get("@type")
+        if kind == "textEntityTypeUrl":
+            urls.append(text[start:end])
+        elif kind == "textEntityTypeTextUrl" and _type.get("url"):
+            urls.append(_type["url"])
+    return urls
+
+
 Span = tuple[str, int]
 
 

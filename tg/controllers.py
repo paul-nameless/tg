@@ -15,6 +15,7 @@ from tg.models import Model
 from tg.msg import MsgProxy
 from tg.tdlib import ChatAction, ChatType, Tdlib, get_chat_type, result_update
 from tg.utils import (
+    entity_urls,
     get_duration,
     get_mime,
     get_video_resolution,
@@ -133,19 +134,7 @@ class Controller:
         formatted = content.get("text") if msg.is_text else content.get("caption")
         if not formatted:
             return self.present_error("Does not contain urls")
-        text = formatted["text"]
-        urls = []
-        for entity in formatted.get("entities", []):
-            _type = entity["type"]["@type"]
-            if _type == "textEntityTypeUrl":
-                offset = entity["offset"]
-                length = entity["length"]
-                url = text[offset : offset + length]
-            elif _type == "textEntityTypeTextUrl":
-                url = entity["type"]["url"]
-            else:
-                continue
-            urls.append(url)
+        urls = entity_urls(formatted["text"], formatted.get("entities", []))
         if not urls:
             return self.present_error("No url to open")
         if len(urls) == 1:

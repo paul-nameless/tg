@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from tg import config
 from tg.msg import MsgProxy
-from tg.utils import string_len_dwc, wrap_spans
+from tg.utils import entity_urls, string_len_dwc, wrap_spans
 from tg.views import BOLD, FLAGS, UNDERLINE, MsgView, format_text
 
 
@@ -62,6 +62,21 @@ class WrapSpansTest(unittest.TestCase):
 
     def test_empty_line_is_one_row(self) -> None:
         self.assertEqual(wrap_spans([], 10), [[]])
+
+
+class EntityUrlsTest(unittest.TestCase):
+    def test_url_after_emoji(self) -> None:
+        text = "🔥🔥 see https://example.com/a ok"
+        offset = len(text[: text.index("https")].encode("utf-16-le")) // 2
+        urls = entity_urls(text, [entity("textEntityTypeUrl", offset, 21)])
+        self.assertEqual(urls, ["https://example.com/a"])
+
+    def test_text_url_and_other_entities(self) -> None:
+        entities = [
+            entity("textEntityTypeBold", 0, 3),
+            entity("textEntityTypeTextUrl", 4, 4, url="https://example.com"),
+        ]
+        self.assertEqual(entity_urls("see docs", entities), ["https://example.com"])
 
 
 class FormatTextTest(unittest.TestCase):

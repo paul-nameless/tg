@@ -21,6 +21,7 @@ from tg.msg import MsgProxy
 from tg.tdlib import ChatType, get_chat_type, is_group
 from tg.utils import (
     Span,
+    entity_ranges,
     get_color_by_str,
     num,
     reshape_rtl,
@@ -746,19 +747,9 @@ def format_text(text: str, entities: list[dict[str, Any]]) -> list[Line]:
     shaped = reshape_rtl(text)
     if shaped != text:
         text, entities = shaped, []
-    positions = [
-        i
-        for i, char in enumerate(text)
-        for _ in range(len(char.encode("utf-16-le")) // 2)
-    ]
-    positions.append(len(text))
     styles = [0] * len(text)
-    for entity in entities:
-        offset = entity.get("offset", 0)
-        start = positions[min(offset, len(positions) - 1)]
-        end = positions[min(offset + entity.get("length", 0), len(positions) - 1)]
-        _type = entity.get("type", {})
-        style = ENTITY_STYLES.get(_type.get("@type"), 0)
+    for start, end, _type in entity_ranges(text, entities):
+        style = ENTITY_STYLES.get(_type.get("@type", ""), 0)
         for i in range(start, end):
             styles[i] |= style
 
