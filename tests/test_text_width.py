@@ -13,7 +13,8 @@ class TextWidthTest(unittest.TestCase):
         self.assertEqual(string_len_dwc("é"), 1)
         self.assertEqual(string_len_dwc("👍🏽"), 2)
         self.assertEqual(string_len_dwc("a‍b"), 2)
-        self.assertEqual(string_len_dwc("❤️"), 1)
+        self.assertEqual(string_len_dwc("❤️"), 2)
+        self.assertEqual(string_len_dwc("❤"), 1)
 
     def test_truncate_never_exceeds_width(self) -> None:
         self.assertEqual(truncate_to_len("ab日本", 3), "ab")

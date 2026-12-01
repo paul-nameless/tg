@@ -234,6 +234,11 @@ class MsgProxy:
         return caption["text"]
 
     @property
+    def reactions(self) -> list[dict[str, Any]]:
+        info = self.msg.get("interaction_info") or {}
+        return (info.get("reactions") or {}).get("reactions") or []
+
+    @property
     def caption_entities(self) -> list[dict[str, Any]]:
         caption = self.msg["content"].get("caption")
         if not caption:

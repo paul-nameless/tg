@@ -375,6 +375,30 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def get_message_available_reactions(
+        self, chat_id: int, message_id: int
+    ) -> AsyncResult:
+        data = {
+            "@type": "getMessageAvailableReactions",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "row_size": 8,
+        }
+        return self._send_data(data)
+
+    def set_message_reaction(
+        self, chat_id: int, message_id: int, emoji: str, add: bool
+    ) -> AsyncResult:
+        data: dict[str, Any] = {
+            "@type": "addMessageReaction" if add else "removeMessageReaction",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "reaction_type": {"@type": "reactionTypeEmoji", "emoji": emoji},
+        }
+        if add:
+            data.update(is_big=False, update_recent_reactions=True)
+        return self._send_data(data)
+
     def get_message_properties(self, chat_id: int, message_id: int) -> AsyncResult:
         data = {
             "@type": "getMessageProperties",

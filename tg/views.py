@@ -21,6 +21,7 @@ from tg.msg import MsgProxy
 from tg.tdlib import ChatType, get_chat_type, is_group
 from tg.utils import (
     Span,
+    char_width,
     entity_ranges,
     get_color_by_str,
     num,
@@ -61,6 +62,7 @@ NAME = 64
 FLAGS = 128
 INDENT = 256
 GUTTER = 512
+REACTION = 1024
 
 STYLE_ATTRS = (
     (BOLD, curses.A_BOLD),
@@ -86,6 +88,7 @@ ENTITY_STYLES = {
 
 TIME_GUTTER = 7
 PREVIEW_ROWS = 2
+REACTION_LABELS = {"reactionTypeCustomEmoji": "◆", "reactionTypePaid": "⭐"}
 PREVIEW_TITLE = 80
 PREVIEW_DESCRIPTION = 160
 
@@ -529,6 +532,8 @@ class MsgView:
         lines += self._link_preview(msg_proxy, width)
         markup = self._format_reply_markup(msg_proxy)
         lines += [[(line, 0)] for line in markup.split("\n")[1:]]
+        if reactions := reactions_line(msg_proxy.reactions):
+            lines.append(reactions)
         return lines
 
     @staticmethod
@@ -744,7 +749,11 @@ class MsgView:
             color = green
         else:
             color = white
-        attr = selected_color(color, is_selected)
+        if style & REACTION and config.REACTION_BG is not None:
+            attr = get_color(color, config.REACTION_BG)
+            attr |= SELECTED if is_selected else 0
+        else:
+            attr = selected_color(color, is_selected)
         for flag, curses_attr in STYLE_ATTRS:
             if style & flag:
                 attr |= curses_attr
@@ -762,6 +771,29 @@ def _append_span(line: Line, text: str, style: int) -> None:
         line[-1] = (line[-1][0] + text, style)
     else:
         line.append((text, style))
+
+
+def reaction_label(reaction_type: dict[str, Any]) -> str:
+    kind = reaction_type.get("@type")
+    if kind == "reactionTypeEmoji":
+        emoji = reaction_type.get("emoji", "?")
+        if len(emoji) == 1 and char_width(emoji) == 1:
+            emoji += "\ufe0f"
+        return emoji
+    return REACTION_LABELS.get(kind or "", "?")
+
+
+def reactions_line(reactions: list[dict[str, Any]]) -> Line:
+    line: Line = []
+    for reaction in reactions:
+        label = reaction_label(reaction.get("type") or {})
+        count = reaction.get("total_count", 0)
+        text = f"\xa0{label}\xa0{count}\xa0" if count > 1 else f"\xa0{label}\xa0"
+        if line:
+            line.append((" ", 0))
+        mine = FLAGS | BOLD if reaction.get("is_chosen") else 0
+        line.append((text, REACTION | mine))
+    return line
 
 
 def format_text(text: str, entities: list[dict[str, Any]]) -> list[Line]:

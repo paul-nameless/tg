@@ -49,6 +49,19 @@ def update_message_content(controller: Controller, update: dict[str, Any]) -> No
         controller.render_msgs()
 
 
+@update_handler("updateMessageInteractionInfo")
+def update_message_interaction_info(
+    controller: Controller, update: dict[str, Any]
+) -> None:
+    chat_id = update["chat_id"]
+    message_id = update["message_id"]
+    info = update.get("interaction_info") or {}
+    controller.model.msgs.update_msg(chat_id, message_id, interaction_info=info)
+
+    if controller.model.current_chat_id == chat_id:
+        controller.render_msgs()
+
+
 @update_handler("updateMessageEdited")
 def update_message_edited(controller: Controller, update: dict[str, Any]) -> None:
     chat_id = update["chat_id"]

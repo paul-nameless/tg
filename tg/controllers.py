@@ -1,6 +1,7 @@
 import logging
 import os
 import shlex
+import unicodedata
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial, wraps
@@ -25,7 +26,7 @@ from tg.utils import (
     notify,
     suspend,
 )
-from tg.views import View
+from tg.views import View, reaction_label
 
 log = logging.getLogger(__name__)
 
@@ -548,6 +549,47 @@ class Controller:
         msg = MsgProxy(self.model.current_msg)
         self._open_msg(msg)
 
+    @bind(msg_handler, ["+"])
+    def react(self) -> None:
+        """React to msg with an emoji chosen in fzf, choose yours again to remove"""
+        msg = MsgProxy(self.model.current_msg)
+        result = self.tg.get_message_available_reactions(msg.chat_id, msg.msg_id)
+        result.wait()
+        chosen = [
+            emoji
+            for reaction in msg.reactions
+            if reaction.get("is_chosen")
+            and (emoji := (reaction.get("type") or {}).get("emoji"))
+        ]
+        premium = bool(self.model.get_me().get("is_premium"))
+        emojis = reaction_choices(result_update(result), chosen, premium)
+        if not emojis:
+            return self.present_info("No reactions available")
+        labels = {
+            reaction_label({"@type": "reactionTypeEmoji", "emoji": e}): e
+            for e in emojis
+        }
+        rows = "\n".join(
+            f"{label}\t{emoji_name(emoji)}{' (remove)' if emoji in chosen else ''}"
+            for label, emoji in labels.items()
+        )
+        with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
+            src.write(rows)
+            src.flush()
+            with suspend(self.view) as s:
+                s.call(f"{config.FZF} < {src.name} > {out.name}")
+            with open(out.name) as f:
+                picked = labels.get(f.read().split("\t")[0].strip(), "")
+        if not picked:
+            return
+        add = picked not in chosen
+        result = self.tg.set_message_reaction(msg.chat_id, msg.msg_id, picked, add)
+        result.wait()
+        if result.error:
+            error = (result.error_info or {}).get("message", "")
+            return self.present_error(f"Reaction failed: {error}")
+        self.present_info(f"Reacted {picked}" if add else f"Removed {picked}")
+
     @bind(msg_handler, ["e"])
     def edit_msg(self) -> None:
         msg = MsgProxy(self.model.current_msg)
@@ -923,4 +965,28 @@ def insert_replied_msg(msg: MsgProxy) -> str:
 def strip_replied_msg(msg: str) -> str:
     return "\n".join(
         [line for line in msg.split("\n") if not line.startswith(REPLY_MSG_PREFIX)]
+    )
+
+
+def reaction_choices(
+    available: dict[str, Any], chosen: list[str], premium: bool
+) -> list[str]:
+    emojis = list(chosen)
+    for key in ("top_reactions", "recent_reactions", "popular_reactions"):
+        for item in available.get(key) or []:
+            kind = item.get("type") or {}
+            if kind.get("@type") != "reactionTypeEmoji":
+                continue
+            if item.get("needs_premium") and not premium:
+                continue
+            emoji = kind.get("emoji")
+            if emoji and emoji not in emojis:
+                emojis.append(emoji)
+    return emojis
+
+
+def emoji_name(emoji: str) -> str:
+    names = (unicodedata.name(char, "").lower() for char in emoji)
+    return " ".join(
+        name for name in names if name and not name.startswith(("variation", "zero"))
     )

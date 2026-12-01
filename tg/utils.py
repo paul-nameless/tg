@@ -236,6 +236,8 @@ def notify(
 
 
 def char_width(char: str) -> int:
+    if char == "\ufe0f":
+        return 1
     if unicodedata.category(char) in ("Mn", "Me", "Cf"):
         return 0
     if 0x1F3FB <= ord(char) <= 0x1F3FF:
