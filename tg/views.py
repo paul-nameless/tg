@@ -809,7 +809,7 @@ class MsgView:
         reply_to = msg_proxy.reply_msg_id
         if not reply_to:
             return []
-        _msg = self.model.msgs.get_message(msg_proxy.chat_id, reply_to)
+        _msg = self.model.msgs.reply_message(msg_proxy.chat_id, reply_to)
         if not _msg:
             return []
         reply_msg = MsgProxy(_msg)

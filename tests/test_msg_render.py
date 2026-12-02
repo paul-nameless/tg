@@ -151,7 +151,7 @@ class MsgRowsTest(unittest.TestCase):
         view = self.view(width=30)
         model = MagicMock()
         model.users.get_user_label.return_value = "Bro"
-        model.msgs.get_message.return_value = text_msg("q " * 40).msg
+        model.msgs.reply_message.return_value = text_msg("q " * 40).msg
         view.model = model
         msg = text_msg("hi")
         msg.msg["reply_to"] = {

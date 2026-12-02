@@ -3,6 +3,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from tg import models
+from tg.controllers import Controller
 from tg.models import Model
 
 
@@ -98,6 +99,52 @@ class HistoryLoadTest(unittest.TestCase):
         self.assertNotIn(5, model.loading)
         loaded.assert_not_called()
 
+    def test_chat_with_no_older_messages_stops_loading(self) -> None:
+        history = FakeHistory(local=[3, 2, 1], server=[3, 2, 1])
+        model, _ = model_with(history)
+        model.msgs.fetch_msgs(5, offset=0, limit=10, only_local=True)
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(5, 0, 10)
+        self.assertIn(5, model.history_end)
+        with patch("tg.models.Thread") as thread:
+            model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
+        thread.assert_not_called()
+
+    def test_timeout_is_not_end_of_history(self) -> None:
+        tg = MagicMock()
+        tg.get_chat_history.return_value = result(None, timeout=True)
+        model = Model(tg)
+        model.chats.id_by_index = MagicMock(return_value=5)
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(5, 0, 10)
+        self.assertNotIn(5, model.history_end)
+
+    def test_redraw_comes_after_loading_is_cleared(self) -> None:
+        history = FakeHistory(local=[], server=[3, 2, 1])
+        model, _ = model_with(history)
+        model.loading.add(5)
+        seen: list[bool] = []
+        model.on_msgs_loaded = lambda: seen.append(5 in model.loading)
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(5, 0, 10)
+        self.assertEqual(seen, [False])
+
+    def test_reply_loads_in_background_once(self) -> None:
+        tg = MagicMock()
+        tg.get_message.return_value = result(None)
+        tg.get_message.return_value.update = msg(7)
+        model = Model(tg)
+        loaded = MagicMock()
+        model.on_msgs_loaded = loaded
+        with patch("tg.models.Thread") as thread:
+            self.assertIsNone(model.msgs.reply_message(5, 7))
+            self.assertIsNone(model.msgs.reply_message(5, 7))
+        thread.assert_called_once()
+        model.msgs._fetch_reply(5, 7)
+        loaded.assert_called_once()
+        self.assertEqual(model.msgs.reply_message(5, 7), msg(7))
+        self.assertEqual(tg.get_message.call_count, 1)
+
     def test_empty_reply_stops_retries(self) -> None:
         history = FakeHistory(local=[], server=[9])
         model, _loaded = model_with(history)
@@ -110,6 +157,17 @@ class HistoryLoadTest(unittest.TestCase):
         model.msgs.add_message(5, msg(1) | {"edited": True})
         self.assertEqual(model.msgs.msg_ids[5], [1])
         self.assertTrue(model.msgs.msgs[5][1]["edited"])
+
+
+class PrevMsgTest(unittest.TestCase):
+    def test_k_at_oldest_loaded_msg_still_redraws(self) -> None:
+        controller = Controller.__new__(Controller)
+        mocks = MagicMock()
+        controller.model = mocks.model
+        mocks.model.prev_msg.return_value = False
+        with patch.object(Controller, "render_msgs") as render:
+            controller.prev_msg()
+        render.assert_called_once()
 
 
 if __name__ == "__main__":

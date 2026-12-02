@@ -291,8 +291,8 @@ class Controller:
 
     @bind(msg_handler, ["k", "<Up>", "^P"], repeat_factor=True)
     def prev_msg(self, repeat_factor: int = 1) -> None:
-        if self.model.prev_msg(repeat_factor):
-            self.render_msgs()
+        self.model.prev_msg(repeat_factor)
+        self.render_msgs()
 
     @bind(msg_handler, ["K"])
     def jump_10_msgs_up(self) -> None:

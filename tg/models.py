@@ -42,7 +42,9 @@ class Model:
         self.selected: dict[int, list[int]] = defaultdict(list)
         self.copied_msgs: tuple[int, list[int]] = (0, [])
         self.loading: set[int] = set()
+        self.history_end: set[int] = set()
         self.on_msgs_loaded: Callable[[], None] = lambda: None
+        self.msgs.on_loaded = lambda: self.on_msgs_loaded()
 
     def get_me(self) -> dict[str, Any]:
         return self.users.get_me()
@@ -78,7 +80,8 @@ class Model:
         msgs = self.msgs.fetch_msgs(
             chat_id, offset=offset, limit=limit, only_local=True
         )
-        if offset + limit > len(self.msgs.msg_ids[chat_id]):
+        short = offset + limit > len(self.msgs.msg_ids[chat_id])
+        if short and chat_id not in self.history_end:
             self.loading.add(chat_id)
             Thread(
                 target=self._load_from_server,
@@ -88,18 +91,22 @@ class Model:
         return msgs
 
     def _load_from_server(self, chat_id: int, offset: int, limit: int) -> None:
+        added = False
         try:
             time.sleep(SERVER_LOAD_DELAY)
             if chat_id != self.current_chat_id:
                 return
             before = len(self.msgs.msg_ids[chat_id])
             self.msgs.fetch_msgs(chat_id, offset=offset, limit=limit)
-            if len(self.msgs.msg_ids[chat_id]) > before:
-                self.on_msgs_loaded()
+            added = len(self.msgs.msg_ids[chat_id]) > before
+            if not added:
+                self.history_end.add(chat_id)
         except Exception:
             log.exception("Loading messages of chat %s failed", chat_id)
         finally:
             self.loading.discard(chat_id)
+        if added:
+            self.on_msgs_loaded()
 
     @property
     def current_msg(self) -> dict[str, Any]:
@@ -554,6 +561,9 @@ class MsgModel:
         self.not_found: set[int] = set()
         self.msg_ids: dict[int, list[int]] = defaultdict(list)
         self.lock = RLock()
+        self.replies: dict[tuple[int, int], dict[str, Any]] = {}
+        self.fetching: set[tuple[int, int]] = set()
+        self.on_loaded: Callable[[], None] = lambda: None
 
     def jump_to_msg_by_id(self, chat_id: int, msg_id: int) -> bool:
         ids = self.msg_ids[chat_id]
@@ -593,6 +603,33 @@ class MsgModel:
             self.not_found.add(msg_id)
             return None
         return result.update
+
+    def reply_message(self, chat_id: int, msg_id: int) -> dict[str, Any] | None:
+        key = (chat_id, msg_id)
+        if msg := self.msgs[chat_id].get(msg_id) or self.replies.get(key):
+            return msg
+        if msg_id in self.not_found or key in self.fetching:
+            return None
+        self.fetching.add(key)
+        Thread(target=self._fetch_reply, args=key, daemon=True).start()
+        return None
+
+    def _fetch_reply(self, chat_id: int, msg_id: int) -> None:
+        found = False
+        try:
+            result = self.tg.get_message(chat_id, msg_id)
+            result.wait(timeout=SERVER_TIMEOUT)
+            if result.error:
+                self.not_found.add(msg_id)
+            else:
+                self.replies[(chat_id, msg_id)] = result_update(result)
+                found = True
+        except Exception:
+            log.exception("Loading reply %s of chat %s failed", msg_id, chat_id)
+        finally:
+            self.fetching.discard((chat_id, msg_id))
+        if found:
+            self.on_loaded()
 
     def _selected_id(self, chat_id: int) -> int | None:
         ids = self.msg_ids[chat_id]
@@ -662,7 +699,11 @@ class MsgModel:
             result.wait(timeout=LOCAL_TIMEOUT if only_local else SERVER_TIMEOUT)
         except TimeoutError:
             log.warning("getChatHistory of chat %s timed out", chat_id)
-            return []
+            if only_local:
+                return []
+            raise
+        if result.error and not only_local:
+            raise RuntimeError(f"getChatHistory: {result.error_info}")
         return result_update(result).get("messages") or []
 
     def _fetch_msgs_until_limit(
@@ -691,12 +732,15 @@ class MsgModel:
         for _ in range(3):
             if len(messages) >= limit + offset:
                 break
-            more = self._history(
-                chat_id,
-                only_local,
-                from_message_id=messages[-1]["id"],
-                limit=len(self.msg_ids[chat_id]) + limit,
-            )
+            try:
+                more = self._history(
+                    chat_id,
+                    only_local,
+                    from_message_id=messages[-1]["id"],
+                    limit=len(self.msg_ids[chat_id]) + limit,
+                )
+            except (TimeoutError, RuntimeError):
+                break
             if not more:
                 break
             messages += more
