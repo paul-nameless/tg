@@ -1,3 +1,4 @@
+import os
 import shlex
 import shutil
 import subprocess
@@ -99,11 +100,13 @@ class MsgButtonsTest(unittest.TestCase):
         for query in ("1", "2", "4", "5", "10", "11"):
             out = subprocess.run(
                 ["fzf", "--ansi", "--delimiter=\t", "--with-nth=2,3", "--nth=1"]
-                + ["--tiebreak=begin,index", f"--filter={query}"],
+                + ["--tiebreak=begin,index", "--sort", "--no-tac"]
+                + [f"--filter={query}"],
                 input=rows,
                 capture_output=True,
                 text=True,
                 check=False,
+                env={**os.environ, "FZF_DEFAULT_OPTS": "--tac --no-sort"},
             ).stdout
             self.assertEqual(out.split("\t")[0], str(int(query) - 1), query)
 
@@ -153,6 +156,7 @@ class EditedUpdateTest(unittest.TestCase):
 def controller_for(msg: MsgProxy) -> tuple[Controller, MagicMock]:
     mocks = MagicMock()
     mocks.model.current_msg = msg.msg
+    mocks.model.users.get_user_label.return_value = "Bot\x1b[31m"
     controller = Controller.__new__(Controller)
     controller.model = mocks.model
     controller.view = mocks.view
@@ -190,10 +194,17 @@ class PressTest(unittest.TestCase):
     def test_command_is_valid_shell(self) -> None:
         self.pick("")
         args = shlex.split(self.cmd)
-        self.assertIn("Pick one", next(a for a in args if a.startswith("--header=")))
+        header = next(a for a in args if a.startswith("--header="))
+        self.assertIn("Pick one", header)
+        self.assertNotIn("\x1b", header)
 
     def test_cancel_does_nothing(self) -> None:
         mocks, press = self.pick("", returncode=130)
+        press.assert_not_called()
+        mocks.error.assert_not_called()
+
+    def test_no_match_with_query_printed_does_nothing(self) -> None:
+        mocks, press = self.pick("0\n", returncode=1)
         press.assert_not_called()
         mocks.error.assert_not_called()
 

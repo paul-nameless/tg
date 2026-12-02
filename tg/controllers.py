@@ -571,12 +571,13 @@ class Controller:
             return self.present_error("No buttons in this msg")
         user = self.model.users.get_user_label(msg.sender_id)
         text = msg.text_content if msg.is_text else msg.caption or ""
-        lines = [f"{user} · {msg.date:%H:%M}", ""] if user else []
+        lines = [f"{clean(user)} · {msg.date:%H:%M}", ""] if user else []
         lines += [clean(line) for line in text.splitlines()[:BUTTON_HEADER_LINES]]
         header = shlex.quote("\n".join(lines))
         cmd = (
             f"{config.FZF} {config.BUTTON_FZF_OPTS} --ansi --delimiter='\t'"
             f" --with-nth=2,3 --nth=1 --tiebreak=begin,index --header={header}"
+            " --sort --no-tac --no-select-1 --no-print-query"
         )
         with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
             src.write(picker_rows(buttons))
@@ -588,7 +589,7 @@ class Controller:
             return self.present_error(
                 f"Button picker failed ({proc.returncode}), check BUTTON_FZF_OPTS"
             )
-        if picked.isdigit() and int(picked) < len(buttons):
+        if proc.returncode == 0 and picked.isdigit() and int(picked) < len(buttons):
             self._press(msg, buttons[int(picked)])
 
     def _press(self, msg: MsgProxy, button: Button) -> None:
