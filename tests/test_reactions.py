@@ -61,33 +61,43 @@ class ReactionsLineTest(unittest.TestCase):
         self.assertEqual(MsgProxy({"interaction_info": None}).reactions, [])
 
 
+def long_msg_view(h: int, reactions: list[dict[str, Any]]) -> tuple[MsgView, MsgProxy]:
+    view = MsgView.__new__(MsgView)
+    view.h, view.w = h, 60
+    view.model = MagicMock()
+    view.model.users.get_user_label.return_value = "Bro"
+    view._get_flags = lambda msg_proxy: ""  # type: ignore[method-assign]
+    msg = MsgProxy(
+        {
+            "@type": "message",
+            "id": 1,
+            "chat_id": 1,
+            "date": 0,
+            "sender_id": {},
+            "content": {
+                "@type": "messageText",
+                "text": {"text": "\n".join(str(i) for i in range(20))},
+            },
+            "interaction_info": {"reactions": {"reactions": reactions}},
+        }
+    )
+    return view, msg
+
+
 class ReactionsInLongMsgTest(unittest.TestCase):
     def test_reactions_survive_collapse(self) -> None:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = 30, 60
-        view.model = MagicMock()
-        view.model.users.get_user_label.return_value = "Bro"
-        view._get_flags = lambda msg_proxy: ""  # type: ignore[method-assign]
-        msg = MsgProxy(
-            {
-                "@type": "message",
-                "id": 1,
-                "chat_id": 1,
-                "date": 0,
-                "sender_id": {},
-                "content": {
-                    "@type": "messageText",
-                    "text": {"text": "\n".join(str(i) for i in range(20))},
-                },
-                "interaction_info": {"reactions": {"reactions": [reaction({}, 2)]}},
-            }
-        )
+        view, msg = long_msg_view(30, [reaction({}, 2)])
         with patch.object(config, "MSG_MAX_LINES", 5):
             rows, _ = view._msg_rows(msg, False)
         texts = ["".join(text for text, _ in row) for row in rows]
         self.assertEqual(len(rows), 6)
         self.assertIn("… +16 lines", texts[4])
         self.assertIn("? 2", texts[5].replace("\xa0", " "))
+
+    def test_selected_msg_fits_short_pane_with_many_reactions(self) -> None:
+        view, msg = long_msg_view(6, [reaction({}, 10)] * 60)
+        rows, _ = view._msg_rows(msg, True)
+        self.assertLessEqual(len(rows), view.h - 2)
 
 
 class ReactionChoicesTest(unittest.TestCase):

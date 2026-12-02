@@ -234,6 +234,8 @@ MSG_GUTTER = "┊"
 
 # background color (0-255) of reactions under messages, None for no background
 REACTION_BG = 238
+# background of your own reactions
+REACTION_MINE_BG = 24
 
 # collapse longer messages unless selected, None shows them in full
 MSG_MAX_LINES = 10

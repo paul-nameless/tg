@@ -573,6 +573,7 @@ class MsgView:
         body = [row for line in lines for row in wrap_spans(line, body_width)]
         reactions = reactions_line(msg_proxy.reactions)
         reaction_rows = wrap_spans(reactions, body_width) if reactions else []
+        reaction_rows = reaction_rows[: max(self.h - 3, 0)]
         pane_limit = self.h - 2 - len(reaction_rows)
         limit = config.MSG_MAX_LINES if not is_selected else None
         if limit is None or limit > pane_limit:
@@ -753,8 +754,9 @@ class MsgView:
             color = green
         else:
             color = white
-        if style & REACTION and config.REACTION_BG is not None:
-            attr = get_color(color, config.REACTION_BG)
+        bg = config.REACTION_MINE_BG if style & FLAGS else config.REACTION_BG
+        if style & REACTION and bg is not None:
+            attr = get_color(color, bg)
             attr |= SELECTED if is_selected else 0
         else:
             attr = selected_color(color, is_selected)
