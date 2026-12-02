@@ -133,6 +133,15 @@ class MsgRowsTest(unittest.TestCase):
         with patch.object(config, "MSG_FLAGS", {"edited": "E"}):
             self.assertTrue(row_text(self.rows(view, msg)[0]).endswith("✓✓ E 21:58"))
 
+    def test_selected_mark_right_before_time(self) -> None:
+        view = self.view(width=30)
+        view._get_flags = lambda msg_proxy: "✓✓"
+        view._is_marked = lambda msg_proxy: True
+        with patch.object(config, "MSG_FLAGS", {}):
+            row = row_text(self.rows(view, text_msg("hi"))[0])
+        self.assertTrue(row.endswith("✓✓ ◆ 21:58"))
+        self.assertEqual(string_len_dwc(row), 29)
+
     def test_text_wraps_before_time(self) -> None:
         rows = self.rows(self.view(width=30), text_msg("word " * 10))
         self.assertTrue(row_text(rows[0]).endswith(" 21:58"))

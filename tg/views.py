@@ -687,9 +687,6 @@ class MsgView:
         flags = []
         chat = self.model.chats.chats[self.model.current_chat]
 
-        if msg_proxy.msg_id in self.model.selected[chat["id"]]:
-            flags.append("selected")
-
         if msg_proxy.forward is not None:
             flags.append("forwarded")
 
@@ -776,6 +773,9 @@ class MsgView:
             meta.append((flags + " ", FLAGS))
         if msg_proxy.msg.get("edit_date"):
             meta.append((edited_mark() + " ", FLAGS))
+        if self._is_marked(msg_proxy):
+            mark = config.MSG_FLAGS.get("selected", MSG_FLAG_GLYPHS["selected"])
+            meta.append((mark + " ", FLAGS | BOLD))
         meta.append((time, DIM))
         meta_w = sum(string_len_dwc(text) for text, _ in meta)
         full = self.w - 1 - MSG_INDENT
@@ -800,6 +800,10 @@ class MsgView:
         body[0] = body[0] + [(" " * max(full - used - meta_w, 1), 0)] + meta
         body += reaction_rows
         return [[(" " * MSG_INDENT, INDENT)] + row for row in body], user
+
+    def _is_marked(self, msg_proxy: MsgProxy) -> bool:
+        chat = self.model.chats.chats[self.model.current_chat]
+        return msg_proxy.msg_id in self.model.selected[chat["id"]]
 
     def _reply_block(self, msg_proxy: MsgProxy, width: int) -> list[Line]:
         reply_to = msg_proxy.reply_msg_id
