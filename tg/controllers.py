@@ -14,6 +14,7 @@ from typing import Any, Protocol, TypeVar
 
 from tg import config
 from tg.buttons import Button, clean, msg_buttons, picker_rows
+from tg.hooks import Hooks
 from tg.models import Model
 from tg.msg import MsgProxy
 from tg.player import Player, load_voice_speed, save_voice_speed
@@ -120,6 +121,7 @@ class Controller:
         self.status_until = 0.0
         self.menu_open = False
         self.ticker: Thread | None = None
+        self.hooks = Hooks(model, self.download, self.render_msgs)
 
     def msgs_chat_size(self) -> float:
         if not self.chat_list_in_msgs:
@@ -604,6 +606,16 @@ class Controller:
                 "command should contain <%s> which will be replaced by file path"
             )
         return self._open_msg(msg, cmd)
+
+    @bind(msg_handler, ["N"])
+    def show_hook_notes(self) -> None:
+        """Show hook notes of this chat in a pager"""
+        chat_id = self.model.current_chat_id
+        notes = self.hooks.note(chat_id) if chat_id else []
+        if not notes:
+            return self.present_info("No hook notes")
+        with suspend(self.view) as s:
+            s.run_with_input(config.VIEW_TEXT_CMD, "\n\n".join(t for _, t in notes))
 
     @bind(msg_handler, ["l", "^J"])
     def open_current_msg(self) -> None:
@@ -1275,7 +1287,11 @@ class Controller:
             msgs_left_scroll_threshold=MSGS_LEFT_SCROLL_THRESHOLD,
         )
         chat = self.model.chats.chats[self.model.current_chat]
-        self.view.msgs.draw(current_msg_idx, msgs, MSGS_LEFT_SCROLL_THRESHOLD, chat)
+        self.hooks.request(chat)
+        notes = self.hooks.note(chat["id"])
+        self.view.msgs.draw(
+            current_msg_idx, msgs, MSGS_LEFT_SCROLL_THRESHOLD, chat, notes
+        )
 
     def chat_by_id(self, chat_id: int) -> dict[str, Any] | None:
         return next((c for c in self.model.chats.chats if c["id"] == chat_id), None)

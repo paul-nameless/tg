@@ -79,10 +79,10 @@ class MsgProxy:
                 doc = doc[field]
             else:
                 doc = doc.get(field)
-            if "file" in doc:
-                return doc["file"]
             if doc is None:
                 return {}
+            if "file" in doc:
+                return doc["file"]
         return doc
 
     def __init__(self, msg: dict[str, Any]) -> None:

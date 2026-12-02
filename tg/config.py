@@ -133,6 +133,10 @@ CLI_SEND = False
 CLI_SEND_ALLOWLIST: list[int | str] = []
 KEY_ALIASES: dict[str, str] = keymaps.RU
 
+HOOKS: list[dict] = []
+HOOK_MSGS = 50
+HOOK_NOTE_MAX_LINES = 12
+
 if os.path.isfile(CONFIG_FILE):
     config_params = runpy.run_path(CONFIG_FILE)
     for param, value in config_params.items():

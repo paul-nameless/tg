@@ -6,9 +6,10 @@ import re
 import sys
 import unicodedata
 from _curses import window
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from itertools import groupby
+from types import MappingProxyType
 from typing import Any, cast
 
 from tg import config, icons, utils
@@ -778,6 +779,9 @@ class ChatView:
 
 
 class MsgView:
+    reserved = 0
+    msg_notes: Mapping[int, list[str]] = MappingProxyType({})
+
     def __init__(
         self,
         stdscr: window,
@@ -794,6 +798,10 @@ class MsgView:
             "messageSendingStateFailed": "failed",
             "messageSendingStatePending": "pending",
         }
+
+    @property
+    def body_h(self) -> int:
+        return self.h - self.reserved
 
     def resize(self, rows: int, cols: int, width: int) -> None:
         self.h = rows - 1
@@ -929,11 +937,12 @@ class MsgView:
             glyph_row = len(body) if i == glyph_line else glyph_row
             body += wrap_spans(line, body_width)
         body = body or [[]]
+        body += note_lines(self.msg_notes.get(msg_proxy.msg_id, []), body_width)
         reactions = reactions_line(msg_proxy.reactions)
         reaction_rows = wrap_spans(reactions, body_width) if reactions else []
         reaction_rows = buttons_rows(msg_buttons(msg_proxy), body_width) + reaction_rows
-        reaction_rows = reaction_rows[: max(self.h - 3, 0)]
-        pane_limit = self.h - 2 - len(reaction_rows)
+        reaction_rows = reaction_rows[: max(self.body_h - 3, 0)]
+        pane_limit = self.body_h - 2 - len(reaction_rows)
         limit = config.MSG_MAX_LINES if not is_selected else None
         if limit is None or limit > pane_limit:
             limit = pane_limit
@@ -1001,7 +1010,7 @@ class MsgView:
                 break
             collected_items = []
             screen_overflow = False
-            line_num = self.h
+            line_num = self.body_h
             top: tuple[int, Line | None, bool] | None = None
             newer_day: date | None = None
             for pos in range(ignore_before, len(msgs)):
@@ -1073,6 +1082,18 @@ class MsgView:
 
         return collected_items
 
+    def _note_rows(self, notes: list[str]) -> list[Line]:
+        width = self.w - 1 - MSG_INDENT
+        limit = min(config.HOOK_NOTE_MAX_LINES, self.h // 3)
+        rows = note_lines(notes, width)
+        if not rows or width < 6 or limit < 1:
+            return []
+        if len(rows) > limit:
+            hidden = len(rows) - limit + 1
+            more = truncate_to_len(f"… +{hidden} lines, press N", width)
+            rows = rows[: limit - 1] + [[(more, DIM)]]
+        return [[(" " * MSG_INDENT, INDENT)] + row for row in rows]
+
     def _day_separator(self, day: date, today: date) -> list[Line]:
         width = max(self.w - 1, 0)
         label = truncate_to_len(day_label(day, today), width)
@@ -1085,11 +1106,21 @@ class MsgView:
         msgs: list[tuple[int, dict[str, Any]]],
         min_msg_padding: int,
         chat: dict[str, Any],
+        notes: list[tuple[int | None, str]] | None = None,
     ) -> None:
         self.win.erase()
+        msg_notes: dict[int, list[str]] = {}
+        for msg_id, text in notes or []:
+            if msg_id is not None:
+                msg_notes.setdefault(msg_id, []).append(text)
+        self.msg_notes = msg_notes
+        note_rows = self._note_rows([t for i, t in notes or [] if i is None])
+        self.reserved = len(note_rows)
         msgs_to_draw = self._collect_msgs_to_draw(
             current_msg_idx, msgs, min_msg_padding
         )
+        if note_rows:
+            msgs_to_draw.append((note_rows, False, self.body_h, -1))
 
         if not msgs_to_draw:
             log.error("Can't collect message for drawing!")
@@ -1173,6 +1204,16 @@ def _append_span(line: Line, text: str, style: int) -> None:
         line[-1] = (line[-1][0] + text, style)
     else:
         line.append((text, style))
+
+
+def note_lines(notes: list[str], width: int) -> list[Line]:
+    bar: Line = [("▎", TIME), (" ", 0)]
+    return [
+        bar + row
+        for note in notes
+        for line in note.split("\n")
+        for row in wrap_spans([(line, 0)], max(width - 2, 1))
+    ]
 
 
 def reaction_label(reaction_type: dict[str, Any]) -> str:
