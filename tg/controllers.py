@@ -819,6 +819,28 @@ class Controller:
         if self.model.set_current_chat_by_id(chat_id):
             self.render()
 
+    @bind(chat_handler, ["f"])
+    @bind(msg_handler, ["f"])
+    def find_chat(self) -> None:
+        """Find a loaded chat by name in fzf and go to it"""
+        rows = "\n".join(
+            f"{chat['id']}\t{clean(chat['title'])}" for chat in self.model.chats.chats
+        )
+        cmd = (
+            f"{config.FZF} --delimiter='\t' --with-nth=2 --tiebreak=index"
+            " --no-tac --prompt='chat › '"
+        )
+        with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
+            src.write(rows)
+            src.flush()
+            with suspend(self.view) as s:
+                s.call(f"{cmd} < {src.name} > {out.name}")
+            picked = out.read().split("\t")[0].strip()
+        if picked.lstrip("-").isdigit() and self.model.set_current_chat_by_id(
+            int(picked)
+        ):
+            self.render()
+
     @bind(chat_handler, ["c"])
     def view_contacts(self) -> None:
         self._get_user_ids()

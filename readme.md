@@ -240,7 +240,10 @@ REACTION_BG = 238
 # background of your own reactions
 REACTION_MINE_BG = 24
 
-# fzf options of the bot button picker (x)
+# fzf command of all pickers (f, +, x, ng, ns)
+FZF = "fzf --layout=reverse"
+
+# extra fzf options of the bot button picker (x)
 BUTTON_FZF_OPTS = (
     "--layout=reverse --border=rounded --prompt='number or search, Enter › '"
 )
@@ -301,6 +304,7 @@ Press `?` in the chats or msgs pane to see all keys. To add key aliases, set `KE
 - `ng`: create new group chat
 - `ns`: create new secret chat
 - `/`: search in chats
+- `f`: find a loaded chat by name in `fzf` and go to it (also works in msgs)
 - `?`: show help
 
 ## Msgs:

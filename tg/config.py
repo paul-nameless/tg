@@ -46,7 +46,7 @@ MAX_DOWNLOAD_SIZE = "10MB"
 NOTIFY_CMD = "terminal-notifier -title {title} -subtitle {subtitle} -message {msg} -appIcon {icon_path}"
 
 VIEW_TEXT_CMD = "less"
-FZF = "fzf"
+FZF = "fzf --layout=reverse"
 BUTTON_FZF_OPTS = (
     "--layout=reverse --border=rounded --prompt='number or search, Enter › '"
 )
