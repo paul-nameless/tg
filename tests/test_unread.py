@@ -1,0 +1,73 @@
+import unittest
+from unittest.mock import MagicMock, patch
+
+from tg.controllers import Controller
+from tg.tdlib import Tdlib
+from tg.update_handlers import update_unread_chat_count
+
+
+def controller_with(mocks: MagicMock) -> Controller:
+    controller = Controller.__new__(Controller)
+    controller.model = mocks.model
+    controller.view = mocks.view
+    controller.tg = mocks.tg
+    return controller
+
+
+class UnreadCountTest(unittest.TestCase):
+    def test_tdlib_remembers_main_list_count(self) -> None:
+        tg = Tdlib.__new__(Tdlib)
+        for chat_list, count in (("chatListMain", 7), ("chatListArchive", 47)):
+            tg.remember_unread_chat_count(
+                {"chat_list": {"@type": chat_list}, "unread_unmuted_count": count}
+            )
+        self.assertEqual(tg.unread_chat_count, 7)
+
+    def test_main_list_update_redraws_chats(self) -> None:
+        for chat_list, renders in (("chatListMain", 1), ("chatListArchive", 0)):
+            controller = MagicMock()
+            update_unread_chat_count(controller, {"chat_list": {"@type": chat_list}})
+            self.assertEqual(controller.render_chats.call_count, renders)
+
+    def title(self, unread: int) -> str:
+        mocks = MagicMock()
+        mocks.view.chats.h = 10
+        mocks.model.current_chat = 0
+        mocks.model.chats.title = "Chats"
+        mocks.tg.unread_chat_count = unread
+        controller_with(mocks)._render_chats()
+        return mocks.view.chats.draw.call_args.args[2]
+
+    def test_title_shows_unread_chats(self) -> None:
+        self.assertEqual(self.title(10), "Chats (10 unread)")
+        self.assertEqual(self.title(0), "Chats")
+
+
+class OpenChatTest(unittest.TestCase):
+    def open(self, chats: list[dict]) -> MagicMock:
+        mocks = MagicMock()
+        mocks.model.chats.chats = chats
+        mocks.model.current_chat = 0
+        controller = controller_with(mocks)
+        with (
+            patch.object(Controller, "handle", return_value="QUIT"),
+            patch.object(Controller, "msgs_chat_size", return_value=0.2),
+        ):
+            controller.handle_msgs()
+        return mocks
+
+    def test_opening_clears_marked_as_unread(self) -> None:
+        mocks = self.open([{"id": 5, "is_marked_as_unread": True}])
+        mocks.tg.toggle_chat_is_marked_as_unread.assert_called_once_with(5, False)
+
+    def test_opening_unmarked_chat_sends_nothing(self) -> None:
+        mocks = self.open([{"id": 5, "is_marked_as_unread": False}])
+        mocks.tg.toggle_chat_is_marked_as_unread.assert_not_called()
+
+    def test_empty_chat_list(self) -> None:
+        mocks = self.open([])
+        mocks.tg.toggle_chat_is_marked_as_unread.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

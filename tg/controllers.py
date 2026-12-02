@@ -825,6 +825,11 @@ class Controller:
 
     @bind(chat_handler, ["l", "^J", "<Right>"])
     def handle_msgs(self) -> str | None:
+        chats = self.model.chats.chats
+        if self.model.current_chat < len(chats):
+            chat = chats[self.model.current_chat]
+            if chat.get("is_marked_as_unread"):
+                self.tg.toggle_chat_is_marked_as_unread(chat["id"], False)
         rc = self.handle(msg_handler, self.msgs_chat_size())
         if rc == "QUIT":
             return rc
@@ -1000,7 +1005,10 @@ class Controller:
         selected_chat = min(
             self.model.current_chat, page_size - MSGS_LEFT_SCROLL_THRESHOLD
         )
-        self.view.chats.draw(selected_chat, chats, self.model.chats.title)
+        title = self.model.chats.title
+        if unread := self.tg.unread_chat_count:
+            title += f" ({unread} unread)"
+        self.view.chats.draw(selected_chat, chats, title)
 
     def render_msgs(self) -> None:
         self.queue.put(self._render_msgs)

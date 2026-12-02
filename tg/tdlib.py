@@ -83,6 +83,12 @@ class SecretChatState(Enum):
 
 
 class Tdlib(Telegram):
+    unread_chat_count = 0
+
+    def remember_unread_chat_count(self, update: dict[str, Any]) -> None:
+        if update["chat_list"].get("@type") == "chatListMain":
+            self.unread_chat_count = update["unread_unmuted_count"]
+
     def login_interactive(self) -> None:
         state = self._login_state()
         while state != AuthorizationState.READY:

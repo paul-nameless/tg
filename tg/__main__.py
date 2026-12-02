@@ -61,6 +61,7 @@ def run_tui() -> None:
         tdlib_verbosity=config.TDLIB_VERBOSITY,
         library_path=config.TDLIB_PATH,
     )
+    tg.add_update_handler("updateUnreadChatCount", tg.remember_unread_chat_count)
     tg.login_interactive()
 
     utils.setup_log()

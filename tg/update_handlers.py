@@ -113,6 +113,12 @@ def update_chat_title(controller: Controller, update: dict[str, Any]) -> None:
         controller.refresh_current_chat(current_chat_id)
 
 
+@update_handler("updateUnreadChatCount")
+def update_unread_chat_count(controller: Controller, update: dict[str, Any]) -> None:
+    if update["chat_list"].get("@type") == "chatListMain":
+        controller.render_chats()
+
+
 @update_handler("updateChatIsMarkedAsUnread")
 def update_chat_is_marked_as_unread(
     controller: Controller, update: dict[str, Any]
