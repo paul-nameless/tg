@@ -106,7 +106,7 @@ class MsgRowsTest(unittest.TestCase):
         view.h, view.w = height, width
         view.model = MagicMock()
         view.model.users.get_user_label.return_value = "Bro"
-        view._get_flags = lambda msg_proxy: ""  # type: ignore[method-assign]
+        view._get_flags = lambda msg_proxy: ""
         return view
 
     def rows(
@@ -134,14 +134,14 @@ class MsgRowsTest(unittest.TestCase):
 
     def test_flags_follow_first_line(self) -> None:
         view = self.view()
-        view._get_flags = lambda msg_proxy: "E"  # type: ignore[method-assign]
+        view._get_flags = lambda msg_proxy: "E"
         rows = self.rows(view, text_msg("hi\nthere"))
         self.assertEqual(rows[0][-1], (" E", FLAGS))
 
     def test_flags_skip_reply_quote(self) -> None:
         view = self.view(width=30)
-        view._get_flags = lambda msg_proxy: "✓✓"  # type: ignore[method-assign]
-        view._reply_line = lambda msg_proxy, width: [("> " + "q" * (width - 2), 0)]  # type: ignore[method-assign]
+        view._get_flags = lambda msg_proxy: "✓✓"
+        view._reply_line = lambda msg_proxy, width: [("> " + "q" * (width - 2), 0)]
         texts = [row_text(r) for r in self.rows(view, text_msg("hi"))]
         self.assertEqual(len(texts), 2)
         self.assertTrue(texts[1].endswith("hi ✓✓"))
@@ -233,7 +233,7 @@ class CollectTest(unittest.TestCase):
         view.h, view.w = height, 60
         view.model = MagicMock()
         view.model.users.get_user_label.side_effect = lambda s: f"U{s}"
-        view._get_flags = lambda msg_proxy: ""  # type: ignore[method-assign]
+        view._get_flags = lambda msg_proxy: ""
         noon = datetime.combine(date.today(), datetime.min.time()).replace(hour=12)
         msgs = []
         for i, (ago, sender) in enumerate(zip(days_ago, senders)):

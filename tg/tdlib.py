@@ -162,15 +162,15 @@ class Tdlib(Telegram):
 
         return self._send_data(data)
 
-    def send_message(
+    def send_message(  # ty: ignore[incompatible-method-override]
         self, chat_id: int, text: str, entities: list[dict[Any, Any]] | None = None
     ) -> AsyncResult:
-        formatted_text = {"@type": "formattedText", "text": text}
-
         result = self.parse_text_entities(text)
         result.wait()
-        if not result.error:
-            formatted_text = result.update  # type: ignore
+        formatted_text = result_update(result) or {
+            "@type": "formattedText",
+            "text": text,
+        }
 
         data = {
             "@type": "sendMessage",

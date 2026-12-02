@@ -198,13 +198,13 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 def run(session: FakeSession, argv: list[str]) -> dict[str, Any]:
     args = parse(argv)
-    out = commands.COMMANDS[args.command](Ctx(session, args), args)  # type: ignore[arg-type]
+    out = commands.COMMANDS[args.command](Ctx(session, args), args)  # ty: ignore[invalid-argument-type]
     assert out is not None
     return out[0]
 
 
 def ctx(session: FakeSession) -> Ctx:
-    return Ctx(session, parse(["whoami"]))  # type: ignore[arg-type]
+    return Ctx(session, parse(["whoami"]))  # ty: ignore[invalid-argument-type]
 
 
 class HistoryTest(unittest.TestCase):
@@ -232,7 +232,7 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(ctx(self.session).history_newer(1, 250, 10), [])
 
     def test_older_gives_up_on_repeating_pages(self) -> None:
-        self.session.getChatHistory = lambda **kw: {"messages": []}  # type: ignore[method-assign]
+        self.session.getChatHistory = lambda *_, **__: {"messages": []}
         self.assertEqual(ctx(self.session).history_older(1, 0, 20), [])
 
     def follow(self, argv: list[str]) -> list[int]:
@@ -274,7 +274,7 @@ class ChatsTest(unittest.TestCase):
                 session.order.insert(0, session.order.pop(120))
             return original(chat_list, limit)
 
-        session.getChats = moving  # type: ignore[method-assign]
+        session.getChats = moving
         ids = [c["id"] for c in ctx(session).iter_chats()]
         self.assertEqual(sorted(ids), list(range(1, 151)))
 
@@ -489,14 +489,14 @@ class MainTest(unittest.TestCase):
         self.assertEqual((code, err), (EXIT_BUSY, "error: busy\n"))
 
         session = FakeSession([])
-        session.close = lambda: setattr(session, "closed", True)  # type: ignore[attr-defined]
+        session.close = lambda: setattr(session, "closed", True)  # ty: ignore[missing-attribute]
         code, _, _ = self.main(["history", "42"], session)
         self.assertEqual(code, EXIT_CHAT)
         self.assertTrue(getattr(session, "closed", False))
 
     def test_stale_json(self) -> None:
         session = FakeSession([])
-        session.close = lambda: None  # type: ignore[attr-defined]
+        session.close = lambda: None  # ty: ignore[missing-attribute]
         session.stale = True
         code, out, err = self.main(["whoami", "--json"], session)
         self.assertEqual(code, 0)
@@ -577,4 +577,4 @@ class WatchTest(unittest.TestCase):
 
 def run_raw(session: FakeSession, argv: list[str]) -> Any:
     args = parse(argv)
-    return commands.COMMANDS[args.command](Ctx(session, args), args)  # type: ignore[arg-type]
+    return commands.COMMANDS[args.command](Ctx(session, args), args)  # ty: ignore[invalid-argument-type]

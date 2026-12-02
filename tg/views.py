@@ -130,7 +130,7 @@ def key_name(ch: str) -> str:
 class Win:
     """Proxy for win object to log error and continue working"""
 
-    def __init__(self, win: window):
+    def __init__(self, win: window) -> None:
         self.win = win
 
     def addstr(self, y: int, x: int, _str: str, attr: int = 0) -> None:

@@ -66,7 +66,7 @@ def long_msg_view(h: int, reactions: list[dict[str, Any]]) -> tuple[MsgView, Msg
     view.h, view.w = h, 60
     view.model = MagicMock()
     view.model.users.get_user_label.return_value = "Bro"
-    view._get_flags = lambda msg_proxy: ""  # type: ignore[method-assign]
+    view._get_flags = lambda msg_proxy: ""
     msg = MsgProxy(
         {
             "@type": "message",

@@ -28,4 +28,4 @@ tasks:
   ch:
     - uv run ruff check --fix
     - uv run ruff format .
-    - uv run mypy tg tests
+    - uv run ty check

@@ -10,7 +10,7 @@ def msg(msg_id: int) -> dict[str, Any]:
 
 class SelectionTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.model = MsgModel(None)  # type: ignore[arg-type]
+        self.model = MsgModel(None)  # ty: ignore[invalid-argument-type]
         for msg_id in (1, 2, 3, 4):
             self.model.add_message(10, msg(msg_id))
 

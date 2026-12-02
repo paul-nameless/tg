@@ -7,7 +7,8 @@ from datetime import datetime
 from functools import partial, wraps
 from queue import Queue
 from tempfile import NamedTemporaryFile
-from typing import Any
+from types import FunctionType
+from typing import Any, Protocol, TypeVar
 
 from telegram.utils import AsyncResult
 
@@ -36,7 +37,17 @@ log = logging.getLogger(__name__)
 # cause blan areas on the msg display screen
 MSGS_LEFT_SCROLL_THRESHOLD = 2
 REPLY_MSG_PREFIX = "# >"
-HandlerType = Callable[[Any], str | None]
+
+
+class HandlerType(Protocol):
+    __name__: str
+
+    def __call__(
+        self, controller: "Controller", repeat_factor: int, /
+    ) -> str | None: ...
+
+
+FunT = TypeVar("FunT", bound=FunctionType)
 
 HELP_KEY_NAMES = {" ": "<Space>", "^@": "<C-Space>", "^J": "<Enter>", "^[": "<Esc>"}
 
@@ -48,23 +59,19 @@ def bind(
     binding: dict[str, HandlerType],
     keys: list[str],
     repeat_factor: bool = False,
-) -> Callable:
+) -> Callable[[FunT], FunT]:
     """bind handlers to given keys"""
 
-    def decorator(fun: Callable) -> HandlerType:
+    def decorator(fun: FunT) -> FunT:
         @wraps(fun)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            return fun(*args, **kwargs)
-
-        @wraps(fun)
-        def _no_repeat_factor(self: "Controller", _: bool) -> str | None:
+        def _no_repeat_factor(self: "Controller", _: int) -> str | None:
             return fun(self)
 
         for key in keys:
             assert key not in binding, f"Key {key} already binded to {binding[key]}"
-            binding[key] = fun if repeat_factor else _no_repeat_factor  # type: ignore
+            binding[key] = fun if repeat_factor else _no_repeat_factor
 
-        return wrapper
+        return fun
 
     return decorator
 
@@ -831,7 +838,7 @@ class Controller:
             try:
                 repeat_factor, keys = self.view.get_keys()
                 fun = handlers.get(keys, lambda *_: None)
-                res = fun(self, repeat_factor)  # type: ignore
+                res = fun(self, repeat_factor)
                 if res == "QUIT" or res == "BACK":
                     return res
             except Exception:

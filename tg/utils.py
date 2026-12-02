@@ -115,7 +115,7 @@ def get_mime(file_path: str) -> str:
 def get_mailcap() -> dict:
     if config.MAILCAP_FILE:
         with open(config.MAILCAP_FILE) as f:
-            return mailcap.readmailcapfile(f)  # type: ignore[attr-defined]
+            return mailcap.readmailcapfile(f)  # ty: ignore[missing-attribute]
     return mailcap.getcaps()
 
 

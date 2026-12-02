@@ -22,7 +22,7 @@ classifiers = [
 rtl = ["arabic-reshaper (>=3.0.0)", "python-bidi (>=0.6.0)"]
 
 [dependency-groups]
-dev = ["mypy>=2.4.1,<3", "ruff>=0.17.5,<0.18"]
+dev = ["ruff>=0.17.5,<0.18", "ty>=1.0.0,<2"]
 
 [project.scripts]
 tg = "tg.__main__:main"
@@ -35,17 +35,25 @@ build-backend = "uv_build"
 module-name = "tg"
 module-root = ""
 
-[tool.mypy]
-python_version = "3.10"
-ignore_missing_imports = true
-warn_redundant_casts = true
-warn_unused_ignores = true
-warn_no_return = false
-warn_unreachable = true
-strict_equality = true
-warn_unused_configs = true
-disallow_untyped_calls = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-check_untyped_defs = true
-disallow_untyped_decorators = true
+[tool.ty.src]
+include = ["tg", "tests"]
+
+[tool.ty.environment]
+python-version = "3.10"
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["arabic_reshaper", "bidi.**"]
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+dynamic-function-decorator-return = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-unresolved-reference = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.ruff.lint]
+extend-select = ["ANN"]
+ignore = ["ANN401"]
