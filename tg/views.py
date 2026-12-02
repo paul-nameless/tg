@@ -75,6 +75,7 @@ GUTTER = 512
 REACTION = 1024
 HEART = 2048
 MINE = 4096
+QUOTE = 8192
 
 STYLE_ATTRS = (
     (BOLD, curses.A_BOLD),
@@ -98,7 +99,17 @@ ENTITY_STYLES = {
     "textEntityTypeExpandableBlockQuote": ITALIC,
 }
 
-TIME_GUTTER = 7
+MSG_INDENT = 3
+QUOTE_COLOR_SHIFT = 16
+MSG_FLAG_GLYPHS = {
+    "selected": "◆",
+    "forwarded": "↪",
+    "new": "•",
+    "unseen": "✓",
+    "seen": "✓✓",
+    "pending": "◷",
+    "failed": "✗",
+}
 PREVIEW_ROWS = 2
 REACTION_LABELS = {"reactionTypeCustomEmoji": "◆", "reactionTypePaid": "⭐"}
 PREVIEW_TITLE = 80
@@ -704,25 +715,10 @@ class MsgView:
             flags.append(self.states.get(state_type, state_type))
         if not flags:
             return ""
-        return " ".join(config.MSG_FLAGS.get(flag, flag) for flag in flags)
-
-    def _reply_line(self, msg_proxy: MsgProxy, width: int) -> Line | None:
-        reply_to = msg_proxy.reply_msg_id
-        if not reply_to:
-            return None
-        _msg = self.model.msgs.get_message(msg_proxy.chat_id, reply_to)
-        if not _msg:
-            return None
-        reply_msg = MsgProxy(_msg)
-        reply_msg_content = self._parse_msg(reply_msg)
-        if not reply_msg_content:
-            return None
-        reply_sender = self.model.users.get_user_label(reply_msg.sender_id)
-        sender_name = f" {reply_sender}:" if reply_sender else ""
-        reply_line = f">{sender_name} {reply_msg_content}".replace("\n", " ")
-        if string_len_dwc(reply_line) > width:
-            reply_line = f"{truncate_to_len(reply_line, width - 3)}..."
-        return [(reply_line, DIM)]
+        return " ".join(
+            config.MSG_FLAGS.get(flag, MSG_FLAG_GLYPHS.get(flag, flag))
+            for flag in flags
+        )
 
     @staticmethod
     def _link_preview(msg_proxy: MsgProxy, width: int) -> list[Line]:
@@ -737,7 +733,7 @@ class MsgView:
             (description, PREVIEW_ROWS, PREVIEW_DESCRIPTION, DIM),
         )
         lines: list[Line] = []
-        row_width = max(width - 3, 4)
+        row_width = max(width - 1, 4)
         for text, rows, chars, style in parts:
             if not (text := " ".join(text.split())):
                 continue
@@ -750,19 +746,15 @@ class MsgView:
                 wrapped = wrapped[:rows]
                 last = "".join(part for part, _ in wrapped[-1])
                 wrapped[-1] = [(truncate_to_len(last, row_width - 3) + "...", style)]
-            lines += [[(" | ", style)] + row for row in wrapped]
+            lines += [[("▎", GUTTER)] + row for row in wrapped]
         return lines
 
-    def _msg_lines(self, msg_proxy: MsgProxy, width: int, flags: str) -> list[Line]:
-        lines: list[Line] = []
+    def _msg_lines(self, msg_proxy: MsgProxy, width: int) -> list[Line]:
+        lines = self._reply_block(msg_proxy, width)
         if msg_proxy.is_message and msg_proxy.is_text:
             lines += format_text(msg_proxy.text_content, msg_proxy.text_entities)
         else:
             lines += [[(line, 0)] for line in self._parse_msg(msg_proxy).split("\n")]
-        if flags:
-            lines[0] = lines[0] + [(f" {flags}", FLAGS)]
-        if reply_line := self._reply_line(msg_proxy, width):
-            lines.insert(0, reply_line)
         if caption := msg_proxy.caption:
             lines += format_text(caption, msg_proxy.caption_entities)
         lines += self._link_preview(msg_proxy, width)
@@ -779,10 +771,19 @@ class MsgView:
         time = msg_proxy.date.strftime("%H:%M")
         user = self.model.users.get_user_label(msg_proxy.sender_id)
         flags = self._get_flags(msg_proxy)
-        body_width = self.w - 1 - TIME_GUTTER - 2
+        meta: Line = []
+        if flags:
+            meta.append((flags + " ", FLAGS))
+        if msg_proxy.msg.get("edit_date"):
+            meta.append((edited_mark() + " ", FLAGS))
+        meta.append((time, DIM))
+        meta_w = sum(string_len_dwc(text) for text, _ in meta)
+        full = self.w - 1 - MSG_INDENT
+        body_width = max(full - meta_w - 2, 1)
 
-        lines = self._msg_lines(msg_proxy, body_width, flags)
+        lines = self._msg_lines(msg_proxy, body_width)
         body = [row for line in lines for row in wrap_spans(line, body_width)]
+        body = body or [[]]
         reactions = reactions_line(msg_proxy.reactions)
         reaction_rows = wrap_spans(reactions, body_width) if reactions else []
         reaction_rows = buttons_rows(msg_buttons(msg_proxy), body_width) + reaction_rows
@@ -795,14 +796,32 @@ class MsgView:
             hidden = len(body) - limit + 1
             more = truncate_to_len(f"… +{hidden} lines", body_width)
             body = body[: limit - 1] + [[(more, DIM)]]
+        used = sum(string_len_dwc(text) for text, _ in body[0])
+        body[0] = body[0] + [(" " * max(full - used - meta_w, 1), 0)] + meta
         body += reaction_rows
+        return [[(" " * MSG_INDENT, INDENT)] + row for row in body], user
 
-        bar: Line = [(config.MSG_GUTTER, GUTTER), (" ", 0)]
-        first = body[0] if body else []
-        edited = edited_mark() if msg_proxy.msg.get("edit_date") else " "
-        rows = [[(f" {time}", TIME), (edited, FLAGS | BOLD)] + bar + first]
-        rows += [[(" " * TIME_GUTTER, INDENT)] + bar + row for row in body[1:]]
-        return rows, user
+    def _reply_block(self, msg_proxy: MsgProxy, width: int) -> list[Line]:
+        reply_to = msg_proxy.reply_msg_id
+        if not reply_to:
+            return []
+        _msg = self.model.msgs.get_message(msg_proxy.chat_id, reply_to)
+        if not _msg:
+            return []
+        reply_msg = MsgProxy(_msg)
+        content = " ".join(self._parse_msg(reply_msg).split())
+        if not content:
+            return []
+        sender = self.model.users.get_user_label(reply_msg.sender_id)
+        color = QUOTE | (get_color_by_str(sender) << QUOTE_COLOR_SHIFT)
+        row_width = max(width - 1, 4)
+        if string_len_dwc(content) > row_width:
+            content = truncate_to_len(content, row_width - 1) + "…"
+        block: list[Line] = []
+        if sender:
+            block.append([("▎", color), (truncate_to_len(sender, row_width), color)])
+        block.append([("▎", color), (content, DIM)])
+        return block
 
     def _collect_msgs_to_draw(
         self,
@@ -955,7 +974,9 @@ class MsgView:
 
     @staticmethod
     def _style_attr(style: int, user: str, is_selected: bool) -> int:
-        if style & TIME:
+        if style & QUOTE:
+            color = style >> QUOTE_COLOR_SHIFT
+        elif style & TIME:
             color = cyan
         elif style & (NAME | GUTTER):
             color = get_color_by_str(user)

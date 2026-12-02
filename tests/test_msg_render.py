@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 from tg import config
 from tg.msg import MsgProxy
 from tg.utils import entity_urls, string_len_dwc, wrap_spans
-from tg.views import BOLD, FLAGS, UNDERLINE, MsgView, format_text
+from tg.views import BOLD, DIM, FLAGS, UNDERLINE, MsgView, format_text
 
 
 def row_text(row: list[tuple[str, int]]) -> str:
@@ -115,36 +115,65 @@ class MsgRowsTest(unittest.TestCase):
         rows, _ = view._msg_rows(msg, selected)
         return rows
 
-    def test_time_gutter_aligns_all_lines(self) -> None:
-        texts = [row_text(r) for r in self.rows(self.view(), text_msg("hello\nworld"))]
-        self.assertEqual(texts, [" 21:58 ┊ hello", "       ┊ world"])
+    def test_time_on_first_line_at_right_edge(self) -> None:
+        rows = self.rows(self.view(width=30), text_msg("hello\nworld"))
+        texts = [row_text(r) for r in rows]
+        self.assertEqual(texts, ["   hello" + " " * 16 + "21:58", "   world"])
+        self.assertEqual(string_len_dwc(texts[0]), 29)
 
-    def test_edited_mark_between_time_and_gutter(self) -> None:
+    def test_flags_and_edited_mark_before_time(self) -> None:
+        view = self.view(width=30)
+        view._get_flags = lambda msg_proxy: "✓✓"
         msg = text_msg("hi\nthere")
         msg.msg["edit_date"] = 1
         with patch.object(config, "MSG_FLAGS", {}):
-            texts = [row_text(r) for r in self.rows(self.view(), msg)]
-        self.assertEqual(texts, [" 21:58✱┊ hi", "       ┊ there"])
-        with patch.object(config, "MSG_FLAGS", {"edited": "✏️"}):
-            self.assertEqual(row_text(self.rows(self.view(), msg)[0]), " 21:58✏┊ hi")
-        with patch.object(config, "MSG_FLAGS", {"edited": "📝"}):
-            self.assertEqual(row_text(self.rows(self.view(), msg)[0]), " 21:58✱┊ hi")
+            rows = self.rows(view, msg)
+        self.assertEqual(rows[0][-3:], [("✓✓ ", FLAGS), ("✱ ", FLAGS), ("21:58", DIM)])
+        self.assertEqual(row_text(rows[1]), "   there")
         with patch.object(config, "MSG_FLAGS", {"edited": "E"}):
-            self.assertEqual(row_text(self.rows(self.view(), msg)[0]), " 21:58E┊ hi")
+            self.assertTrue(row_text(self.rows(view, msg)[0]).endswith("✓✓ E 21:58"))
 
-    def test_flags_follow_first_line(self) -> None:
-        view = self.view()
-        view._get_flags = lambda msg_proxy: "E"
-        rows = self.rows(view, text_msg("hi\nthere"))
-        self.assertEqual(rows[0][-1], (" E", FLAGS))
+    def test_text_wraps_before_time(self) -> None:
+        rows = self.rows(self.view(width=30), text_msg("word " * 10))
+        self.assertTrue(row_text(rows[0]).endswith(" 21:58"))
+        self.assertEqual(row_text(rows[0]), "   word word word word  21:58")
 
-    def test_flags_skip_reply_quote(self) -> None:
+    def test_reply_quote_shows_sender_and_one_line(self) -> None:
         view = self.view(width=30)
-        view._get_flags = lambda msg_proxy: "✓✓"
-        view._reply_line = lambda msg_proxy, width: [("> " + "q" * (width - 2), 0)]
-        texts = [row_text(r) for r in self.rows(view, text_msg("hi"))]
-        self.assertEqual(len(texts), 2)
-        self.assertTrue(texts[1].endswith("hi ✓✓"))
+        model = MagicMock()
+        model.users.get_user_label.return_value = "Bro"
+        model.msgs.get_message.return_value = text_msg("q " * 40).msg
+        view.model = model
+        msg = text_msg("hi")
+        msg.msg["reply_to"] = {
+            "@type": "messageReplyToMessage",
+            "chat_id": 1,
+            "message_id": 7,
+        }
+        with patch("tg.views.parse_content", lambda msg, users: "q " * 40):
+            texts = [row_text(r) for r in self.rows(view, msg)]
+        self.assertEqual(len(texts), 3)
+        self.assertTrue(texts[0].startswith("   ▎Bro ") and texts[0].endswith("21:58"))
+        self.assertTrue(texts[1].startswith("   ▎q q") and texts[1].endswith("…"))
+        self.assertEqual(texts[2], "   hi")
+        self.assertTrue(all(string_len_dwc(text) < 30 for text in texts))
+
+    def test_flags_default_to_glyphs(self) -> None:
+        view = self.view()
+        del view._get_flags
+        chat = {
+            "id": 1,
+            "last_read_inbox_message_id": 0,
+            "last_read_outbox_message_id": 5,
+        }
+        view.model.chats.chats = [chat]
+        view.model.current_chat = 0
+        view.model.selected = {1: []}
+        view.model.is_me = lambda user_id: True
+        with patch.object(config, "MSG_FLAGS", {}):
+            self.assertEqual(view._get_flags(text_msg("hi")), "✓✓")
+        with patch.object(config, "MSG_FLAGS", {"seen": "read"}):
+            self.assertEqual(view._get_flags(text_msg("hi")), "read")
 
     def test_rows_fit_pane(self) -> None:
         for width in (20, 50, 80):
@@ -184,16 +213,16 @@ class LinkPreviewTest(unittest.TestCase):
             "type": {"@type": "linkPreviewTypeEmbeddedVideoPlayer"},
         }
         self.assertEqual(
-            self.lines(preview), [" | YouTube: Almost Nothing", " | Death Stranding"]
+            self.lines(preview), ["▎YouTube: Almost Nothing", "▎Death Stranding"]
         )
 
     def test_old_web_page_shape(self) -> None:
         page = {"type": "article", "site_name": "GitHub", "title": "tg"}
-        self.assertEqual(self.lines(page, "web_page"), [" | GitHub: tg"])
+        self.assertEqual(self.lines(page, "web_page"), ["▎GitHub: tg"])
 
     def test_photo_shows_title_only(self) -> None:
         photo = {"title": "repo", "type": {"@type": "linkPreviewTypePhoto"}}
-        self.assertEqual(self.lines(photo), [" | repo"])
+        self.assertEqual(self.lines(photo), ["▎repo"])
         self.assertEqual(self.lines({"type": {"@type": "linkPreviewTypePhoto"}}), [])
 
     def test_long_title_and_description_fit_their_rows(self) -> None:
@@ -202,7 +231,7 @@ class LinkPreviewTest(unittest.TestCase):
         lines = self.lines(preview)
         self.assertEqual(len(lines), 3)
         self.assertTrue(lines[0].endswith("...") and lines[2].endswith("..."))
-        self.assertTrue(all(line.startswith(" | ") for line in lines))
+        self.assertTrue(all(line.startswith("▎") for line in lines))
         self.assertTrue(all(len(line) <= 40 for line in lines))
 
     def test_wide_pane_caps_characters(self) -> None:
@@ -210,18 +239,18 @@ class LinkPreviewTest(unittest.TestCase):
         long = {"title": "t" * 200, "description": {"text": "d" * 400}}
         msg.msg["content"]["link_preview"] = long
         title, description = [row_text(r) for r in MsgView._link_preview(msg, 500)]
-        self.assertEqual(len(title), 3 + 80)
-        self.assertEqual(len(description), 3 + 160)
+        self.assertEqual(len(title), 1 + 80)
+        self.assertEqual(len(description), 1 + 160)
 
     def test_title_without_spaces_keeps_its_text(self) -> None:
         lines = self.lines({"site_name": "YouTube", "title": "日本語のタイトル" * 5})
         self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].startswith(" | YouTube: 日本語"))
+        self.assertTrue(lines[0].startswith("▎YouTube: 日本語"))
         self.assertLessEqual(string_len_dwc(lines[0]), 40)
 
     def test_null_description_text(self) -> None:
         self.assertEqual(
-            self.lines({"title": "t", "description": {"text": None}}), [" | t"]
+            self.lines({"title": "t", "description": {"text": None}}), ["▎t"]
         )
 
 
@@ -245,7 +274,10 @@ class CollectTest(unittest.TestCase):
             items = view._collect_msgs_to_draw(0, msgs, 0)
         lines = []
         for rows, _, line, _ in sorted(items, key=lambda item: item[2]):
-            lines += [(row_text(row).strip(), line + i) for i, row in enumerate(rows)]
+            lines += [
+                (" ".join(row_text(row).split()), line + i)
+                for i, row in enumerate(rows)
+            ]
         return lines
 
     def screen(self, *args: Any, **kwargs: Any) -> list[str]:
@@ -258,24 +290,22 @@ class CollectTest(unittest.TestCase):
             [
                 "Today",
                 "U1",
-                "12:00 ┊ m3",
-                "12:00 ┊ m2",
+                "m3 12:00",
+                "m2 12:00",
                 "U2",
-                "12:00 ┊ m1",
-                "12:00 ┊ m0",
+                "m1 12:00",
+                "m0 12:00",
             ],
         )
 
     def test_day_separator_and_name_after_it(self) -> None:
         older = (date.today() - timedelta(days=2)).strftime(config.DATE_FORMAT)
         screen = self.screen([0, 2], [1, 1])
-        self.assertEqual(
-            screen, [older, "U1", "12:00 ┊ m1", "Today", "U1", "12:00 ┊ m0"]
-        )
+        self.assertEqual(screen, [older, "U1", "m1 12:00", "Today", "U1", "m0 12:00"])
 
     def test_top_message_gets_name_when_it_fits(self) -> None:
         screen = self.screen([0] * 10, [1] * 10, height=5)
-        self.assertEqual(screen, ["U1", "12:00 ┊ m2", "12:00 ┊ m1", "12:00 ┊ m0"])
+        self.assertEqual(screen, ["U1", "m2 12:00", "m1 12:00", "m0 12:00"])
 
     def test_rows_are_unique_and_below_title(self) -> None:
         lines = [line for _, line in self.collect([0, 1, 2, 3], [1, 2, 1, 2], height=7)]

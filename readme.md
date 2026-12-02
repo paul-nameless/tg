@@ -232,9 +232,6 @@ CHAT_ROWS = 2
 # bg:N for a background color (0-255, e.g. "bg:236" for dark grey), or combined like "bg:236+bold"
 SELECTED_STYLE = "reverse"
 
-# divider between the time column and the message text, e.g. "│"
-MSG_GUTTER = "┊"
-
 # background color (0-255) of reactions under messages, None for no background
 REACTION_BG = 238
 # background of your own reactions
