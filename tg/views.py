@@ -13,6 +13,7 @@ from tg.colors import (
     magenta,
     parse_bg,
     parse_style,
+    red,
     white,
     yellow,
 )
@@ -21,7 +22,6 @@ from tg.msg import MsgProxy
 from tg.tdlib import ChatType, get_chat_type, is_group
 from tg.utils import (
     Span,
-    char_width,
     entity_ranges,
     get_color_by_str,
     num,
@@ -63,6 +63,7 @@ FLAGS = 128
 INDENT = 256
 GUTTER = 512
 REACTION = 1024
+HEART = 2048
 
 STYLE_ATTRS = (
     (BOLD, curses.A_BOLD),
@@ -532,8 +533,6 @@ class MsgView:
         lines += self._link_preview(msg_proxy, width)
         markup = self._format_reply_markup(msg_proxy)
         lines += [[(line, 0)] for line in markup.split("\n")[1:]]
-        if reactions := reactions_line(msg_proxy.reactions):
-            lines.append(reactions)
         return lines
 
     @staticmethod
@@ -572,7 +571,9 @@ class MsgView:
 
         lines = self._msg_lines(msg_proxy, body_width, flags)
         body = [row for line in lines for row in wrap_spans(line, body_width)]
-        pane_limit = self.h - 2
+        reactions = reactions_line(msg_proxy.reactions)
+        reaction_rows = wrap_spans(reactions, body_width) if reactions else []
+        pane_limit = self.h - 2 - len(reaction_rows)
         limit = config.MSG_MAX_LINES if not is_selected else None
         if limit is None or limit > pane_limit:
             limit = pane_limit
@@ -580,6 +581,7 @@ class MsgView:
             hidden = len(body) - limit + 1
             more = truncate_to_len(f"… +{hidden} lines", body_width)
             body = body[: limit - 1] + [[(more, DIM)]]
+        body += reaction_rows
 
         bar: Line = [(config.MSG_GUTTER, GUTTER), (" ", 0)]
         first = body[0] if body else []
@@ -743,6 +745,8 @@ class MsgView:
             color = cyan
         elif style & (NAME | GUTTER):
             color = get_color_by_str(user)
+        elif style & HEART:
+            color = red
         elif style & FLAGS:
             color = yellow
         elif style & CODE:
@@ -776,10 +780,7 @@ def _append_span(line: Line, text: str, style: int) -> None:
 def reaction_label(reaction_type: dict[str, Any]) -> str:
     kind = reaction_type.get("@type")
     if kind == "reactionTypeEmoji":
-        emoji = reaction_type.get("emoji", "?")
-        if len(emoji) == 1 and char_width(emoji) == 1:
-            emoji += "\ufe0f"
-        return emoji
+        return reaction_type.get("emoji", "?").replace("\ufe0f", "")
     return REACTION_LABELS.get(kind or "", "?")
 
 
@@ -792,7 +793,8 @@ def reactions_line(reactions: list[dict[str, Any]]) -> Line:
         if line:
             line.append((" ", 0))
         mine = FLAGS | BOLD if reaction.get("is_chosen") else 0
-        line.append((text, REACTION | mine))
+        heart = HEART if label == "❤" else 0
+        line.append((text, REACTION | mine | heart))
     return line
 
 
