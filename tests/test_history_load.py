@@ -1,0 +1,116 @@
+import unittest
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+from tg import models
+from tg.models import Model
+
+
+def msg(msg_id: int) -> dict[str, Any]:
+    return {"id": msg_id, "chat_id": 5}
+
+
+def result(messages: list[dict[str, Any]] | None, timeout: bool = False) -> MagicMock:
+    res = MagicMock()
+    res.error = False
+    res.update = {"messages": messages or []}
+    if timeout:
+        res.wait.side_effect = TimeoutError
+    return res
+
+
+class FakeHistory:
+    def __init__(self, local: list[int], server: list[int]) -> None:
+        self.local = local
+        self.server = server
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, chat_id: int, only_local: bool = False, **params: Any) -> Any:
+        self.calls.append({"only_local": only_local, **params})
+        ids = self.local if only_local else self.server
+        start = params.get("from_message_id")
+        ids = [i for i in ids if start is None or i < start]
+        return result([msg(i) for i in ids[: params.get("limit", 10)]])
+
+
+def model_with(history: FakeHistory) -> tuple[Model, MagicMock]:
+    tg = MagicMock()
+    tg.get_chat_history.side_effect = history
+    model = Model(tg)
+    model.chats.id_by_index = MagicMock(return_value=5)
+    loaded = MagicMock()
+    model.on_msgs_loaded = loaded
+    return model, loaded
+
+
+class HistoryLoadTest(unittest.TestCase):
+    def test_draw_uses_local_and_loads_server_in_background(self) -> None:
+        history = FakeHistory(local=[30, 29], server=list(range(28, 0, -1)))
+        model, loaded = model_with(history)
+        with patch("tg.models.Thread") as thread:
+            msgs = model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
+        self.assertEqual([m["id"] for _, m in msgs], [30, 29])
+        self.assertTrue(all(call["only_local"] for call in history.calls))
+        thread.assert_called_once()
+        self.assertIn(5, model.loading)
+
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(*thread.call_args.kwargs["args"])
+        self.assertFalse(history.calls[-1]["only_local"])
+        self.assertGreater(len(model.msgs.msg_ids[5]), 2)
+        loaded.assert_called_once()
+        self.assertNotIn(5, model.loading)
+
+    def test_no_history_requests_while_loading(self) -> None:
+        history = FakeHistory(local=[30], server=[])
+        model, _loaded = model_with(history)
+        model.loading.add(5)
+        model.fetch_msgs(current_position=0, page_size=10)
+        self.assertEqual(history.calls, [])
+
+    def test_skip_server_when_cursor_moved_on(self) -> None:
+        history = FakeHistory(local=[], server=[3, 2, 1])
+        model, _loaded = model_with(history)
+        model.loading.add(5)
+        model.chats.id_by_index = MagicMock(return_value=6)
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(5, 0, 10)
+        self.assertEqual(history.calls, [])
+        self.assertNotIn(5, model.loading)
+
+    def test_nothing_new_does_not_redraw(self) -> None:
+        history = FakeHistory(local=[], server=[])
+        model, loaded = model_with(history)
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(5, 0, 10)
+        loaded.assert_not_called()
+
+    def test_timeout_gives_up_and_frees_the_chat(self) -> None:
+        tg = MagicMock()
+        tg.get_chat_history.return_value = result(None, timeout=True)
+        model = Model(tg)
+        model.chats.id_by_index = MagicMock(return_value=5)
+        loaded = MagicMock()
+        model.on_msgs_loaded = loaded
+        model.loading.add(5)
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(5, 0, 10)
+        self.assertNotIn(5, model.loading)
+        loaded.assert_not_called()
+
+    def test_empty_reply_stops_retries(self) -> None:
+        history = FakeHistory(local=[], server=[9])
+        model, _loaded = model_with(history)
+        model.msgs.fetch_msgs(5, offset=0, limit=10)
+        self.assertEqual(len(history.calls), 2)
+
+    def test_same_message_is_added_once(self) -> None:
+        model, _loaded = model_with(FakeHistory(local=[], server=[]))
+        model.msgs.add_message(5, msg(1))
+        model.msgs.add_message(5, msg(1) | {"edited": True})
+        self.assertEqual(model.msgs.msg_ids[5], [1])
+        self.assertTrue(model.msgs.msgs[5][1]["edited"])
+
+
+if __name__ == "__main__":
+    unittest.main()

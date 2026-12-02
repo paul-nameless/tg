@@ -4,6 +4,8 @@ import shutil
 import sys
 import time
 from collections import defaultdict, namedtuple
+from collections.abc import Callable
+from threading import RLock, Thread
 from typing import Any, ClassVar
 
 from tg.msg import MsgProxy
@@ -24,6 +26,10 @@ from tg.utils import copy_to_clipboard, pretty_ts
 
 log = logging.getLogger(__name__)
 
+SERVER_LOAD_DELAY = 0.3
+LOCAL_TIMEOUT = 2
+SERVER_TIMEOUT = 30
+
 
 class Model:
     def __init__(self, tg: Tdlib) -> None:
@@ -35,6 +41,8 @@ class Model:
         self.downloads: dict[int, tuple[int, int]] = {}
         self.selected: dict[int, list[int]] = defaultdict(list)
         self.copied_msgs: tuple[int, list[int]] = (0, [])
+        self.loading: set[int] = set()
+        self.on_msgs_loaded: Callable[[], None] = lambda: None
 
     def get_me(self) -> dict[str, Any]:
         return self.users.get_me()
@@ -65,7 +73,33 @@ class Model:
         offset = max(msgs_left_scroll_threshold - msgs_left, 0)
         limit = offset + page_size
 
-        return self.msgs.fetch_msgs(chat_id, offset=offset, limit=limit)
+        if chat_id in self.loading:
+            return self.msgs.local_msgs(chat_id, offset, limit)
+        msgs = self.msgs.fetch_msgs(
+            chat_id, offset=offset, limit=limit, only_local=True
+        )
+        if offset + limit > len(self.msgs.msg_ids[chat_id]):
+            self.loading.add(chat_id)
+            Thread(
+                target=self._load_from_server,
+                args=(chat_id, offset, limit),
+                daemon=True,
+            ).start()
+        return msgs
+
+    def _load_from_server(self, chat_id: int, offset: int, limit: int) -> None:
+        try:
+            time.sleep(SERVER_LOAD_DELAY)
+            if chat_id != self.current_chat_id:
+                return
+            before = len(self.msgs.msg_ids[chat_id])
+            self.msgs.fetch_msgs(chat_id, offset=offset, limit=limit)
+            if len(self.msgs.msg_ids[chat_id]) > before:
+                self.on_msgs_loaded()
+        except Exception:
+            log.exception("Loading messages of chat %s failed", chat_id)
+        finally:
+            self.loading.discard(chat_id)
 
     @property
     def current_msg(self) -> dict[str, Any]:
@@ -519,6 +553,7 @@ class MsgModel:
         self.current_msgs: dict[int, int] = defaultdict(int)
         self.not_found: set[int] = set()
         self.msg_ids: dict[int, list[int]] = defaultdict(list)
+        self.lock = RLock()
 
     def jump_to_msg_by_id(self, chat_id: int, msg_id: int) -> bool:
         ids = self.msg_ids[chat_id]
@@ -577,25 +612,30 @@ class MsgModel:
 
     def remove_messages(self, chat_id: int, msg_ids: list[int]) -> None:
         log.info(f"removing msg {msg_ids=}")
-        selected = self._selected_id(chat_id)
-        for msg_id in msg_ids:
-            try:
-                self.msg_ids[chat_id].remove(msg_id)
-            except ValueError:
-                pass
-            self.msgs[chat_id].pop(msg_id, None)
-        self._reselect(chat_id, selected)
+        with self.lock:
+            selected = self._selected_id(chat_id)
+            for msg_id in msg_ids:
+                try:
+                    self.msg_ids[chat_id].remove(msg_id)
+                except ValueError:
+                    pass
+                self.msgs[chat_id].pop(msg_id, None)
+            self._reselect(chat_id, selected)
 
     def add_message(self, chat_id: int, msg: dict[str, Any]) -> None:
         log.info(f"adding {msg=}")
         msg_id = msg["id"]
-        ids = self.msg_ids[chat_id]
-        selected = self._selected_id(chat_id)
-        self.msgs[chat_id][msg_id] = msg
-        ids.insert(0, msg_id)
-        if len(ids) >= 2 and msg_id < ids[1]:
-            self.msg_ids[chat_id].sort(reverse=True)
-        self._reselect(chat_id, selected)
+        with self.lock:
+            if msg_id in self.msgs[chat_id]:
+                self.msgs[chat_id][msg_id] = msg
+                return
+            ids = self.msg_ids[chat_id]
+            selected = self._selected_id(chat_id)
+            self.msgs[chat_id][msg_id] = msg
+            ids.insert(0, msg_id)
+            if len(ids) >= 2 and msg_id < ids[1]:
+                self.msg_ids[chat_id].sort(reverse=True)
+            self._reselect(chat_id, selected)
 
     def update_msg_content_opened(self, chat_id: int, msg_id: int) -> None:
         msg = self.msgs[chat_id].get(msg_id)
@@ -616,50 +656,67 @@ class MsgModel:
             return
         msg.update(fields)
 
+    def _history(self, chat_id: int, only_local: bool, **params: Any) -> list[dict]:
+        result = self.tg.get_chat_history(chat_id, only_local=only_local, **params)
+        try:
+            result.wait(timeout=LOCAL_TIMEOUT if only_local else SERVER_TIMEOUT)
+        except TimeoutError:
+            log.warning("getChatHistory of chat %s timed out", chat_id)
+            return []
+        return result_update(result).get("messages") or []
+
     def _fetch_msgs_until_limit(
-        self, chat_id: int, offset: int = 0, limit: int = 10
+        self, chat_id: int, offset: int = 0, limit: int = 10, only_local: bool = False
     ) -> list[dict[str, Any]]:
         if self.msgs[chat_id]:
-            result = self.tg.get_chat_history(
+            messages = self._history(
                 chat_id,
+                only_local,
                 from_message_id=self.msg_ids[chat_id][-1],
                 limit=len(self.msg_ids[chat_id]) + limit,
             )
         else:
-            result = self.tg.get_chat_history(
+            messages = self._history(
                 chat_id,
+                only_local,
                 offset=len(self.msg_ids[chat_id]),
                 limit=len(self.msg_ids[chat_id]) + limit,
             )
-        result.wait()
-        messages = result_update(result).get("messages")
         if not messages:
             return []
 
         # tdlib could doesn't guarantee number of messages, so we need to
         # send another request on demand
         # see https://github.com/tdlib/td/issues/168
-        for i in range(3):
+        for _ in range(3):
             if len(messages) >= limit + offset:
                 break
-            result = self.tg.get_chat_history(
+            more = self._history(
                 chat_id,
+                only_local,
                 from_message_id=messages[-1]["id"],
                 limit=len(self.msg_ids[chat_id]) + limit,
             )
-            result.wait()
-            messages += result_update(result).get("messages", [])
+            if not more:
+                break
+            messages += more
 
         return messages
 
     def fetch_msgs(
-        self, chat_id: int, offset: int = 0, limit: int = 10
+        self, chat_id: int, offset: int = 0, limit: int = 10, only_local: bool = False
     ) -> list[tuple[int, dict[str, Any]]]:
         if offset + limit > len(self.msg_ids[chat_id]):
-            msgs = self._fetch_msgs_until_limit(chat_id, offset, offset + limit)
+            msgs = self._fetch_msgs_until_limit(
+                chat_id, offset, offset + limit, only_local
+            )
             for msg in msgs:
                 self.add_message(chat_id, msg)
+        return self.local_msgs(chat_id, offset, limit)
 
+    def local_msgs(
+        self, chat_id: int, offset: int, limit: int
+    ) -> list[tuple[int, dict[str, Any]]]:
         return [
             (i + offset, self.msgs[chat_id][msg_id])
             for i, msg_id in enumerate(self.msg_ids[chat_id][offset : offset + limit])

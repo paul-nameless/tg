@@ -91,6 +91,7 @@ class Controller:
         self.tg = tg
         self.chat_size = 0.5
         self.chat_list_in_msgs = config.CHAT_LIST_IN_MSGS
+        model.on_msgs_loaded = self.render_msgs
 
     def msgs_chat_size(self) -> float:
         return 0.2 if self.chat_list_in_msgs else 0
