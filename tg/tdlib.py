@@ -386,6 +386,19 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def get_callback_query_answer(
+        self, chat_id: int, message_id: int, data: str
+    ) -> AsyncResult:
+        payload = {"@type": "callbackQueryPayloadData", "data": data}
+        return self._send_data(
+            {
+                "@type": "getCallbackQueryAnswer",
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "payload": payload,
+            }
+        )
+
     def set_message_reaction(
         self, chat_id: int, message_id: int, emoji: str, add: bool
     ) -> AsyncResult:

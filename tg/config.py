@@ -47,6 +47,9 @@ NOTIFY_CMD = "terminal-notifier -title {title} -subtitle {subtitle} -message {ms
 
 VIEW_TEXT_CMD = "less"
 FZF = "fzf"
+BUTTON_FZF_OPTS = (
+    "--layout=reverse --border=rounded --prompt='number or search, Enter › '"
+)
 
 if _os_name == _linux:
     # for more info see https://trac.ffmpeg.org/wiki/Capture/ALSA

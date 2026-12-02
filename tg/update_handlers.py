@@ -66,8 +66,12 @@ def update_message_interaction_info(
 def update_message_edited(controller: Controller, update: dict[str, Any]) -> None:
     chat_id = update["chat_id"]
     message_id = update["message_id"]
-    edit_date = update["edit_date"]
-    controller.model.msgs.update_msg(chat_id, message_id, edit_date=edit_date)
+    controller.model.msgs.update_msg(
+        chat_id,
+        message_id,
+        edit_date=update["edit_date"],
+        reply_markup=update.get("reply_markup"),
+    )
 
     current_chat_id = controller.model.current_chat_id
     if current_chat_id == chat_id:

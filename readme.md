@@ -237,6 +237,11 @@ REACTION_BG = 238
 # background of your own reactions
 REACTION_MINE_BG = 24
 
+# fzf options of the bot button picker (x)
+BUTTON_FZF_OPTS = (
+    "--layout=reverse --border=rounded --prompt='number or search, Enter › '"
+)
+
 # collapse longer messages unless selected, None shows them in full
 MSG_MAX_LINES = 10
 
@@ -326,6 +331,7 @@ Press `?` in the chats or msgs pane to see all keys. To add key aliases, set `KE
 - `sp`: send picture
 - `sd`: send document
 - `o`: open url present in message (if multiple urls, `urlview` will be opened)
+- `x`: press a bot button of the msg, choose it in `fzf` by its number or text, or with arrows, then Enter; bot buttons are drawn under the msg like reactions
 - `+`: react to msg, choose an emoji in `fzf` (choose your reaction again to remove it)
 - `]`: next chat
 - `[`: prev chat

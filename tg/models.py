@@ -609,7 +609,7 @@ class MsgModel:
         # that is the last case to implement
         # https://core.telegram.org/tdlib/docs/classtd_1_1td__api_1_1update_message_content_opened.html
 
-    def update_msg(self, chat_id: int, msg_id: int, **fields: dict[str, Any]) -> None:
+    def update_msg(self, chat_id: int, msg_id: int, **fields: Any) -> None:
         msg = self.msgs[chat_id].get(msg_id)
         if not msg:
             return

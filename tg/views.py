@@ -1,4 +1,5 @@
 import curses
+import itertools
 import logging
 import os
 import sys
@@ -7,6 +8,7 @@ from datetime import date, datetime
 from typing import Any, cast
 
 from tg import config, utils
+from tg.buttons import Button, msg_buttons
 from tg.colors import (
     bold,
     cyan,
@@ -658,30 +660,7 @@ class MsgView:
         if caption := msg_proxy.caption:
             lines += format_text(caption, msg_proxy.caption_entities)
         lines += self._link_preview(msg_proxy, width)
-        markup = self._format_reply_markup(msg_proxy)
-        lines += [[(line, 0)] for line in markup.split("\n")[1:]]
         return lines
-
-    @staticmethod
-    def _format_reply_markup(msg_proxy: MsgProxy) -> str:
-        msg = ""
-        reply_markup = msg_proxy.reply_markup
-        if not reply_markup:
-            return msg
-        for row in msg_proxy.reply_markup_rows:
-            msg += "\n"
-            for item in row:
-                text = item.get("text")
-                if not text:
-                    continue
-                _type = item.get("type", {})
-                if _type.get("@type") == "inlineKeyboardButtonTypeUrl" and (
-                    url := _type.get("url")
-                ):
-                    text = f"{text} ({url})"
-                msg += f"| {text} "
-            msg += "|"
-        return msg
 
     def _name_row(self, user: str) -> Line | None:
         if not user:
@@ -700,6 +679,7 @@ class MsgView:
         body = [row for line in lines for row in wrap_spans(line, body_width)]
         reactions = reactions_line(msg_proxy.reactions)
         reaction_rows = wrap_spans(reactions, body_width) if reactions else []
+        reaction_rows = buttons_rows(msg_buttons(msg_proxy), body_width) + reaction_rows
         reaction_rows = reaction_rows[: max(self.h - 3, 0)]
         pane_limit = self.h - 2 - len(reaction_rows)
         limit = config.MSG_MAX_LINES if not is_selected else None
@@ -930,6 +910,19 @@ def reactions_line(reactions: list[dict[str, Any]]) -> Line:
         heart = HEART if label.replace("\ufe0f", "") == "❤" else 0
         line.append((text, REACTION | mine | heart))
     return line
+
+
+def buttons_rows(buttons: list[Button], width: int) -> list[Line]:
+    rows: list[Line] = []
+    for row in itertools.groupby(buttons, key=lambda button: button.row):
+        line: Line = []
+        for button in row[1]:
+            label = truncate_to_len(button.label, max(width - 2, 1))
+            if line:
+                line.append((" ", 0))
+            line.append(("\xa0" + label.replace(" ", "\xa0") + "\xa0", REACTION))
+        rows += wrap_spans(line, width)
+    return rows
 
 
 def format_text(text: str, entities: list[dict[str, Any]]) -> list[Line]:

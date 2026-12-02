@@ -7,16 +7,19 @@ from datetime import datetime
 from functools import partial, wraps
 from queue import Empty, Queue
 from tempfile import NamedTemporaryFile
+from threading import Thread
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
 
 from telegram.utils import AsyncResult
 
 from tg import config
+from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.models import Model
 from tg.msg import MsgProxy
 from tg.tdlib import ChatAction, ChatType, Tdlib, get_chat_type, result_update
 from tg.utils import (
+    copy_to_clipboard,
     entity_urls,
     get_duration,
     get_mime,
@@ -37,6 +40,9 @@ log = logging.getLogger(__name__)
 # cause blan areas on the msg display screen
 MSGS_LEFT_SCROLL_THRESHOLD = 2
 REPLY_MSG_PREFIX = "# >"
+BUTTON_HEADER_LINES = 10
+CALLBACK_TIMEOUT = 30
+STALE_BUTTON_ERRORS = ("MESSAGE_ID_INVALID", "DATA_INVALID")
 
 
 class HandlerType(Protocol):
@@ -555,6 +561,74 @@ class Controller:
         """Open msg or file with cmd in mailcap"""
         msg = MsgProxy(self.model.current_msg)
         self._open_msg(msg)
+
+    @bind(msg_handler, ["x"])
+    def press_button(self) -> None:
+        """Press a bot button of the msg, choose it in fzf"""
+        msg = MsgProxy(self.model.current_msg)
+        buttons = msg_buttons(msg)
+        if not buttons:
+            return self.present_error("No buttons in this msg")
+        user = self.model.users.get_user_label(msg.sender_id)
+        text = msg.text_content if msg.is_text else msg.caption or ""
+        lines = [f"{user} · {msg.date:%H:%M}", ""] if user else []
+        lines += [clean(line) for line in text.splitlines()[:BUTTON_HEADER_LINES]]
+        header = shlex.quote("\n".join(lines))
+        cmd = (
+            f"{config.FZF} {config.BUTTON_FZF_OPTS} --ansi --select-1"
+            f" --delimiter='\t' --with-nth=2 --header={header}"
+        )
+        with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
+            src.write(picker_rows(buttons))
+            src.flush()
+            with suspend(self.view) as s:
+                proc = s.call(f"{cmd} < {src.name} > {out.name}")
+            picked = out.read().split("\t")[0].strip()
+        if proc.returncode not in (0, 1, 130):
+            return self.present_error(
+                f"Button picker failed ({proc.returncode}), check BUTTON_FZF_OPTS"
+            )
+        if picked.isdigit() and int(picked) < len(buttons):
+            self._press(msg, buttons[int(picked)])
+
+    def _press(self, msg: MsgProxy, button: Button) -> None:
+        if button.kind == "callback":
+            self.present_info(f"Pressed {button.label}…")
+            Thread(
+                target=self._answer_callback, args=(msg, button), daemon=True
+            ).start()
+        elif button.kind == "url":
+            with suspend(self.view) as s:
+                s.call(config.DEFAULT_OPEN.format(file_path=shlex.quote(button.value)))
+        elif button.kind == "copy":
+            copy_to_clipboard(button.value)
+            self.present_info(f"Copied {button.value}")
+        elif button.kind == "send":
+            if self.model.send_message(button.value):
+                self.present_info(f"Sent {button.value}")
+        else:
+            self.present_error(f"{button.label}: {button.hint}")
+
+    def _answer_callback(self, msg: MsgProxy, button: Button) -> None:
+        result = self.tg.get_callback_query_answer(
+            msg.chat_id, msg.msg_id, button.value
+        )
+        try:
+            result.wait(timeout=CALLBACK_TIMEOUT)
+        except TimeoutError:
+            return self.present_info(f"{button.label}: the bot did not answer")
+        if result.error:
+            error = (result.error_info or {}).get("message", "")
+            if "TIMEOUT" in error.upper():
+                return self.present_info(f"{button.label}: the bot did not answer")
+            if error in STALE_BUTTON_ERRORS:
+                return self.present_info(f"{button.label}: the bot no longer takes it")
+            return self.present_error(f"{button.label}: {error}")
+        answer = result_update(result)
+        reply = " ".join(
+            part for part in (clean(answer.get("text", "")), answer.get("url")) if part
+        )
+        self.present_info(reply or f"Pressed {button.label}")
 
     @bind(msg_handler, ["+"])
     def react(self) -> None:
