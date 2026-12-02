@@ -825,7 +825,8 @@ class Controller:
     def find_chat(self) -> None:
         """Find a loaded chat by name in fzf and go to it"""
         rows = "\n".join(
-            f"{chat['id']}\t{clean(chat['title'])}" for chat in self.model.chats.chats
+            f"{chat['id']}\t{clean(self.model.chat_title(chat))}"
+            for chat in self.model.chats.chats
         )
         cmd = (
             f"{config.FZF} --delimiter='\t' --with-nth=2 --tiebreak=index"
@@ -905,7 +906,7 @@ class Controller:
         chat = self.model.chats.chats[self.model.current_chat]
         chat_id = chat["id"]
         if self.model.is_me(chat_id):
-            self.present_error("You can't mute Saved Messages")
+            self.present_error(f"You can't mute {config.SAVED_MESSAGES}")
             return
         notification_settings = chat["notification_settings"]
         if notification_settings["mute_for"]:

@@ -1,10 +1,15 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from tg import config
 from tg.controllers import Controller
 from tg.models import Model
 
-CHATS = [{"id": 1, "title": "Alice"}, {"id": -100, "title": "Dev\tTeam\n"}]
+CHATS = [
+    {"id": 1, "title": "Alice"},
+    {"id": -100, "title": "Dev\tTeam\n"},
+    {"id": 7, "title": "Paul"},
+]
 
 
 class FindChatTest(unittest.TestCase):
@@ -13,6 +18,8 @@ class FindChatTest(unittest.TestCase):
     def pick(self, picked: str, current: int = 1) -> tuple[Controller, MagicMock]:
         model = Model.__new__(Model)
         model.chats = MagicMock(chats=CHATS)
+        model.users = MagicMock()
+        model.users.get_me.return_value = {"id": 7}
         model.current_chat = current
         controller = Controller.__new__(Controller)
         controller.model = model
@@ -33,8 +40,9 @@ class FindChatTest(unittest.TestCase):
         return controller, controller.render
 
     def test_rows_are_id_and_clean_title(self) -> None:
-        self.pick("")
-        self.assertEqual(self.rows, "1\tAlice\n-100\tDev Team")
+        with patch.object(config, "SAVED_MESSAGES", "Notes"):
+            self.pick("")
+        self.assertEqual(self.rows, "1\tAlice\n-100\tDev Team\n7\tNotes")
 
     def test_goes_to_picked_chat(self) -> None:
         controller, render = self.pick("-100\tDev Team\n", current=0)

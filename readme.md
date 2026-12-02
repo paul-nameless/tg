@@ -222,6 +222,9 @@ DOWNLOAD_DIR = os.path.expanduser("~/Downloads/")  # copy file to this dir
 DATE_FORMAT = "%d.%m.%Y"
 TODAY_LABEL = "Today"  # e.g. "Hoy", "Сегодня"
 
+# title of the chat with yourself
+SAVED_MESSAGES = "Saved Messages"
+
 # show the chat list next to messages, toggle with z
 CHAT_LIST_IN_MSGS = True
 

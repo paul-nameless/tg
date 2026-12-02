@@ -108,6 +108,7 @@ REACTION_MINE_BG: int | None = 24
 
 DATE_FORMAT = "%d.%m.%Y"
 TODAY_LABEL = "Today"
+SAVED_MESSAGES = "Saved Messages"
 
 CLI_SEND = False
 CLI_SEND_ALLOWLIST: list[int | str] = []

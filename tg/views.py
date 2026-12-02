@@ -531,7 +531,7 @@ class ChatView:
     def _draw_two_rows(
         self, y: int, width: int, chat: dict[str, Any], is_selected: bool
     ) -> None:
-        title = reshape_rtl(chat["title"])
+        title = reshape_rtl(self.model.chat_title(chat))
         sender, text = self._get_last_msg_data(chat)
 
         end = self._put_right(
@@ -566,7 +566,7 @@ class ChatView:
         is_selected: bool,
         date_width: int,
     ) -> None:
-        title = reshape_rtl(chat["title"])
+        title = reshape_rtl(self.model.chat_title(chat))
         sender, text = self._get_last_msg_data(chat)
 
         flags = self._status_flags(
@@ -980,6 +980,9 @@ class MsgView:
         self._refresh()
 
     def _msg_title(self, chat: dict[str, Any]) -> str:
+        title = reshape_rtl(self.model.chat_title(chat))
+        if self.model.is_me(chat["id"]):
+            return title.center(self.w)[: self.w]
         chat_type = get_chat_type(chat)
         status = ""
 
@@ -998,7 +1001,7 @@ class MsgView:
             label = "subscribers" if chat_type == ChatType.channel else "members"
             status = f"{supergroup['member_count']} {label}"
 
-        return f"{reshape_rtl(chat['title'])}: {status}".center(self.w)[: self.w]
+        return f"{title}: {status}".center(self.w)[: self.w]
 
     @staticmethod
     def _style_attr(style: int, user: str, is_selected: bool) -> int:
