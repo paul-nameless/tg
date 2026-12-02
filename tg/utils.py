@@ -7,10 +7,13 @@ import math
 import mimetypes
 import os
 import random
+import re
+import select
 import shlex
 import struct
 import subprocess
 import sys
+import termios
 import unicodedata
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -235,7 +238,33 @@ def notify(
     subprocess.Popen(args)
 
 
+EMOJI_CLUSTERS: bool = False
+CLUSTER_RE = re.compile(
+    "[\U0001f1e6-\U0001f1ff]{2}"
+    "|.(?:[\ufe0e\ufe0f\u20e3\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]"
+    "|\u200d[\u2000-\U0010ffff])*",
+    re.DOTALL,
+)
+
+
+def clusters(text: str) -> list[str]:
+    return CLUSTER_RE.findall(text) if EMOJI_CLUSTERS else list(text)
+
+
+def is_emoji_cluster(cluster: str) -> bool:
+    return (
+        EMOJI_CLUSTERS
+        and len(cluster) > 1
+        and "\ufe0e" not in cluster
+        and (ord(cluster[0]) >= 0x2000 or cluster[0] in "©®" or "\u20e3" in cluster)
+    )
+
+
 def char_width(char: str) -> int:
+    if is_emoji_cluster(char):
+        return 2
+    if len(char) > 1:
+        return sum(char_width(c) for c in char)
     if unicodedata.category(char) in ("Mn", "Me", "Cf"):
         return 0
     if 0x1F3FB <= ord(char) <= 0x1F3FF:
@@ -245,7 +274,47 @@ def char_width(char: str) -> int:
 
 def string_len_dwc(string: str) -> int:
     """Returns string len including count for double width characters"""
-    return sum(char_width(c) for c in string)
+    return sum(char_width(c) for c in clusters(string))
+
+
+def detect_emoji_clusters() -> bool:
+    """Ask the terminal whether it draws emoji sequences in one 2-column cell"""
+    try:
+        fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+    except OSError:
+        return False
+    try:
+        old = termios.tcgetattr(fd)
+    except termios.error:
+        os.close(fd)
+        return False
+    try:
+        new = termios.tcgetattr(fd)
+        new[3] &= ~(termios.ICANON | termios.ECHO)
+        termios.tcsetattr(fd, termios.TCSANOW, new)
+        os.write(fd, "\r\u26a0\ufe0f\U0001f468\u200d\U0001f469\x1b[6n".encode())
+        resp = b""
+        while not re.search(rb"\x1b\[\d+;\d+R", resp):
+            if not select.select([fd], [], [], 0.5)[0]:
+                return False
+            chunk = os.read(fd, 64)
+            if not chunk:
+                return False
+            resp += chunk
+        match = re.search(rb"\x1b\[\d+;(\d+)R", resp)
+        return match is not None and int(match.group(1)) == 5
+    except (OSError, termios.error):
+        return False
+    finally:
+        try:
+            os.write(fd, b"\r\x1b[2K")
+        except OSError:
+            pass
+        try:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        except termios.error:
+            pass
+        os.close(fd)
 
 
 def truncate_to_len(string: str, width: int) -> str:
@@ -255,7 +324,7 @@ def truncate_to_len(string: str, width: int) -> str:
     cur_len = 0
     out_string = ""
 
-    for char in string:
+    for char in clusters(string):
         char_len = char_width(char)
         if cur_len + char_len > width:
             break
@@ -311,7 +380,7 @@ def _join_spans(chars: list[tuple[str, int]]) -> list[Span]:
 def wrap_spans(spans: list[Span], width: int) -> list[list[Span]]:
     """Word-wrap one line of styled spans into rows of at most `width` columns"""
     width = max(width, 1)
-    chars = [(char, style) for text, style in spans for char in text]
+    chars = [(char, style) for text, style in spans for char in clusters(text)]
     rows: list[list[tuple[str, int]]] = []
     row: list[tuple[str, int]] = []
     row_width = 0
@@ -397,6 +466,7 @@ class suspend:
         self.view.stdscr.keypad(True)
         curses.curs_set(0)
         curses.doupdate()
+        self.view.draw_stamps()
 
 
 def set_shorter_esc_delay(delay: int = 25) -> None:

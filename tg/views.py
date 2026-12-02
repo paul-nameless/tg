@@ -1,10 +1,12 @@
 import curses
 import logging
+import os
+import sys
 from _curses import window
 from datetime import date, datetime
 from typing import Any, cast
 
-from tg import config
+from tg import config, utils
 from tg.colors import (
     bold,
     cyan,
@@ -22,8 +24,11 @@ from tg.msg import MsgProxy
 from tg.tdlib import ChatType, get_chat_type, is_group
 from tg.utils import (
     Span,
+    char_width,
+    clusters,
     entity_ranges,
     get_color_by_str,
+    is_emoji_cluster,
     num,
     reshape_rtl,
     string_len_dwc,
@@ -127,22 +132,132 @@ def key_name(ch: str) -> str:
     return ch
 
 
+STAMPED_WINS: list["Win"] = []
+
+
 class Win:
     """Proxy for win object to log error and continue working"""
 
-    def __init__(self, win: window) -> None:
+    def __init__(self, win: window, screen: window | None = None) -> None:
         self.win = win
+        self.screen = screen
+        self.stamps: dict[tuple[int, int], tuple[str, int]] = {}
+        if screen is not None:
+            STAMPED_WINS.append(self)
 
     def addstr(self, y: int, x: int, _str: str, attr: int = 0) -> None:
+        if self in STAMPED_WINS and utils.EMOJI_CLUSTERS:
+            _str = self._take_stamps(y, x, _str, attr)
         try:
             return self.win.addstr(y, x, _str, attr)
         except Exception:
             log.exception(f"Error drawing: {y=}, {x=}, {_str=}, {attr=}")
 
+    def _take_stamps(self, y: int, x: int, text: str, attr: int) -> str:
+        if not text:
+            return text
+        parts = clusters(text)
+        end = x + sum(char_width(c) for c in parts)
+        self._drop_stamps([k for k in self.stamps if k[0] == y and x - 1 <= k[1] < end])
+        max_y, max_x = self.win.getmaxyx()
+        out = []
+        col = x
+        for cluster in parts:
+            width = char_width(cluster)
+            if is_emoji_cluster(cluster):
+                if y < max_y and col + width <= max_x:
+                    self.stamps[(y, col)] = (cluster, attr)
+                cluster = " " * width
+            out.append(cluster)
+            col += width
+        return "".join(out)
+
+    def _drop_stamps(self, keys: list[tuple[int, int]]) -> None:
+        for key in keys:
+            del self.stamps[key]
+        top, left = self.win.getbegyx()
+        rows, cols = self.screen.getmaxyx() if self.screen else (0, 0)
+        if left + self.win.getmaxyx()[1] > cols:
+            return
+        for y in {y for y, _ in keys if top + y < rows}:
+            try:
+                self.win.redrawln(y, 1)
+            except curses.error:
+                pass
+
+    def drop_all_stamps(self) -> None:
+        self._drop_stamps(list(self.stamps))
+
+    def draw_stamps(self) -> None:
+        top, left = self.win.getbegyx()
+        rows, cols = self.screen.getmaxyx() if self.screen else (0, 0)
+        out = [
+            f"\x1b[{top + y + 1};{left + x + 1}H{sgr(attr)}{cluster}"
+            for (y, x), (cluster, attr) in list(self.stamps.items())
+            if top + y < rows and left + x + 2 <= cols
+        ]
+        if out:
+            os.write(sys.stdout.fileno(), f"\x1b7{''.join(out)}\x1b8".encode())
+
+    def erase(self) -> None:
+        self.win.erase()
+        self.drop_all_stamps()
+
+    def clear(self) -> None:
+        self.win.clear()
+        self.drop_all_stamps()
+
+    def refresh(self) -> None:
+        self.win.refresh()
+        self.draw_stamps()
+
     def __getattribute__(self, name: str) -> Any:
-        if name in ("win", "addstr"):
+        if name in (
+            "win",
+            "screen",
+            "addstr",
+            "stamps",
+            "_take_stamps",
+            "_drop_stamps",
+            "drop_all_stamps",
+            "draw_stamps",
+            "erase",
+            "clear",
+            "refresh",
+        ):
             return object.__getattribute__(self, name)
         return self.win.__getattribute__(name)
+
+
+def sgr(attr: int) -> str:
+    codes = ["0"]
+    if attr & curses.A_BOLD:
+        codes.append("1")
+    if attr & curses.A_DIM:
+        codes.append("2")
+    if attr & (curses.A_REVERSE | curses.A_STANDOUT):
+        codes.append("7")
+    pair = curses.pair_number(attr)
+    try:
+        fg, bg = curses.pair_content(pair) if pair else (-1, -1)
+    except (curses.error, ValueError):
+        fg, bg = -1, -1
+    for color, base in ((fg, 30), (bg, 40)):
+        if color < 0:
+            codes.append(str(base + 9))
+        elif color < 8:
+            codes.append(str(base + color))
+        elif color < 16:
+            codes.append(str(base + 60 + color - 8))
+        else:
+            codes.append(f"{base + 8};5;{color}")
+    return f"\x1b[{';'.join(codes)}m"
+
+
+def draw_stamps() -> None:
+    """Draw emoji sequences that curses would misplace straight onto the terminal"""
+    for win in STAMPED_WINS:
+        win.draw_stamps()
 
 
 class View:
@@ -169,6 +284,10 @@ class View:
         self.status = status_view
         self.max_read = 2048
         self.resize_handler = self.resize
+
+    @staticmethod
+    def draw_stamps() -> None:
+        draw_stamps()
 
     def resize_stub(self) -> None:
         pass
@@ -219,7 +338,7 @@ class StatusView:
         self.win.mvwin(self.y, self.x)
 
     def draw(self, msg: str = "") -> None:
-        self.win.clear()
+        self._wipe()
         self.win.addstr(0, 0, msg.replace("\n", " ")[: self.w])
         self._refresh()
 
@@ -257,12 +376,18 @@ class StatusView:
                     buff = buff[:pos] + key + buff[pos:]
                     pos += 1
         finally:
-            self.win.clear()
+            self._wipe()
             curses.curs_set(0)
             curses.cbreak()
             curses.noecho()
 
         return buff
+
+    def _wipe(self) -> None:
+        if utils.EMOJI_CLUSTERS:
+            self.win.erase()
+        else:
+            self.win.clear()
 
     @staticmethod
     def _edit_key(key: int, buff: str, pos: int) -> tuple[str, int]:
@@ -286,7 +411,7 @@ class ChatView:
         self.stdscr = stdscr
         self.h = 0
         self.w = 0
-        self.win = Win(stdscr.subwin(self.h, self.w, 0, 0))
+        self.win = Win(stdscr.subwin(self.h, self.w, 0, 0), stdscr)
         self._refresh = self.win.refresh
         self.model = model
 
@@ -312,6 +437,7 @@ class ChatView:
         self, current: int, chats: list[dict[str, Any]], title: str = "Chats"
     ) -> None:
         if not self.w:
+            self.win.drop_all_stamps()
             return
         self.win.erase()
         line = curses.ACS_VLINE
@@ -423,7 +549,7 @@ class MsgView:
         self.h = 0
         self.w = 0
         self.x = 0
-        self.win = Win(self.stdscr.subwin(self.h, self.w, 0, self.x))
+        self.win = Win(self.stdscr.subwin(self.h, self.w, 0, self.x), self.stdscr)
         self._refresh = self.win.refresh
         self.states = {
             "messageSendingStateFailed": "failed",
@@ -782,7 +908,12 @@ def _append_span(line: Line, text: str, style: int) -> None:
 def reaction_label(reaction_type: dict[str, Any]) -> str:
     kind = reaction_type.get("@type")
     if kind == "reactionTypeEmoji":
-        return reaction_type.get("emoji", "?").replace("\ufe0f", "")
+        emoji = reaction_type.get("emoji", "?")
+        if len(emoji) > 1:
+            return emoji if utils.EMOJI_CLUSTERS else emoji.replace("\ufe0f", "")
+        if utils.EMOJI_CLUSTERS and char_width(emoji) == 1 and ord(emoji) >= 0x2000:
+            emoji += "\ufe0f"
+        return emoji
     return REACTION_LABELS.get(kind or "", "?")
 
 
@@ -795,7 +926,7 @@ def reactions_line(reactions: list[dict[str, Any]]) -> Line:
         if line:
             line.append((" ", 0))
         mine = FLAGS | BOLD if reaction.get("is_chosen") else 0
-        heart = HEART if label == "❤" else 0
+        heart = HEART if label.replace("\ufe0f", "") == "❤" else 0
         line.append((text, REACTION | mine | heart))
     return line
 

@@ -856,6 +856,8 @@ class Controller:
         # If we didn't clear the screen before doing this,
         # the original window contents would remain on the screen
         # and we would see the window text twice.
+        self.view.chats.win.drop_all_stamps()
+        self.view.msgs.win.drop_all_stamps()
         self.view.stdscr.erase()
         self.view.stdscr.noutrefresh()
 

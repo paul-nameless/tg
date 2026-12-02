@@ -65,6 +65,7 @@ def run_tui() -> None:
 
     utils.setup_log()
     utils.set_shorter_esc_delay()
+    utils.EMOJI_CLUSTERS = utils.detect_emoji_clusters()
 
     wrapper(partial(run, tg))
 
