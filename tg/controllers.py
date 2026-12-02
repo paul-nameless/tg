@@ -5,7 +5,7 @@ import unicodedata
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial, wraps
-from queue import Queue
+from queue import Empty, Queue
 from tempfile import NamedTemporaryFile
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
@@ -870,12 +870,27 @@ class Controller:
 
     def draw(self) -> None:
         while self.is_running:
+            tasks: list[Callable[[], Any]] = []
             try:
-                log.info("Queue size: %d", self.queue.qsize())
-                fun = self.queue.get()
-                fun()
+                tasks.append(self.queue.get())
+                while True:
+                    tasks.append(self.queue.get_nowait())
+            except Empty:
+                pass
             except Exception:
                 log.exception("Error happened in draw loop")
+            log.info("Queue size: %d", len(tasks))
+            for i, fun in enumerate(tasks):
+                if not self.is_running:
+                    break
+                later = tasks[i + 1 :]
+                renders = (self._render, self._render_chats, self._render_msgs)
+                if fun in later or (fun in renders and self._resize in later):
+                    continue
+                try:
+                    fun()
+                except Exception:
+                    log.exception("Error happened in draw loop")
 
     def present_error(self, msg: str) -> None:
         return self.update_status("Error", msg)
