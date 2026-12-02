@@ -1,4 +1,6 @@
 import shlex
+import shutil
+import subprocess
 import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -64,7 +66,7 @@ class MsgButtonsTest(unittest.TestCase):
         markup = {
             "@type": "replyMarkupShowKeyboard",
             "rows": [
-                [{"text": "Menu", "type": {"@type": "keyboardButtonTypeText"}}],
+                [{"text": " Menu ", "type": {"@type": "keyboardButtonTypeText"}}],
                 [
                     {
                         "text": "Phone",
@@ -76,7 +78,7 @@ class MsgButtonsTest(unittest.TestCase):
         buttons = msg_buttons(bot_msg(markup))
         self.assertEqual(
             [(b.kind, b.value) for b in buttons],
-            [("send", "Menu"), ("unsupported", "")],
+            [("send", " Menu "), ("unsupported", "")],
         )
 
     def test_no_markup_or_rows(self) -> None:
@@ -87,7 +89,23 @@ class MsgButtonsTest(unittest.TestCase):
         rows = picker_rows(msg_buttons(bot_msg(INLINE))).split("\n")
         self.assertEqual(rows[2].split("\t")[0], "2")
         self.assertTrue(rows[2].split("\t")[1].startswith("\x1b[1m3\x1b[0m  Site  "))
-        self.assertIn("https://example.com/a", rows[2])
+        self.assertIn("https://example.com/a", rows[2].split("\t")[2])
+
+    @unittest.skipUnless(shutil.which("fzf"), "needs fzf")
+    def test_typed_number_ranks_its_button_first(self) -> None:
+        labels = ["« 1", "‹ 4", "· 5 ·", "6 ›", "20 »", "a", "b", "c", "d", "e", "f"]
+        buttons = [Button(0, label, "callback", "", "copy 1042") for label in labels]
+        rows = picker_rows(buttons)
+        for query in ("1", "2", "4", "5", "10", "11"):
+            out = subprocess.run(
+                ["fzf", "--ansi", "--delimiter=\t", "--with-nth=2,3", "--nth=1"]
+                + ["--tiebreak=begin,index", f"--filter={query}"],
+                input=rows,
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout
+            self.assertEqual(out.split("\t")[0], str(int(query) - 1), query)
 
 
 class ButtonsRowsTest(unittest.TestCase):

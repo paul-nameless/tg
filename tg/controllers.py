@@ -575,8 +575,8 @@ class Controller:
         lines += [clean(line) for line in text.splitlines()[:BUTTON_HEADER_LINES]]
         header = shlex.quote("\n".join(lines))
         cmd = (
-            f"{config.FZF} {config.BUTTON_FZF_OPTS} --ansi --select-1"
-            f" --delimiter='\t' --with-nth=2 --header={header}"
+            f"{config.FZF} {config.BUTTON_FZF_OPTS} --ansi --delimiter='\t'"
+            f" --with-nth=2,3 --nth=1 --tiebreak=begin,index --header={header}"
         )
         with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
             src.write(picker_rows(buttons))

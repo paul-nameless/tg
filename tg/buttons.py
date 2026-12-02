@@ -46,7 +46,7 @@ def _button(row: int, item: dict[str, Any]) -> Button | None:
         text = btype.get("text", "")
         return Button(row, label, "copy", text, f"copy {clean(text)}")
     if kind == "keyboardButtonTypeText":
-        return Button(row, label, "send", label, f"send «{label}»")
+        return Button(row, label, "send", item["text"], f"send «{label}»")
     if url := btype.get("url"):
         web = kind.endswith("WebApp")
         hint = f"web app, {clean(url)}" if web else clean(url)
@@ -69,8 +69,8 @@ def picker_rows(buttons: list[Button]) -> str:
     width = max((string_len_dwc(b.label) for b in buttons), default=0)
     digits = len(str(len(buttons)))
     return "\n".join(
-        f"{i}\t\x1b[1m{i + 1:>{digits}}\x1b[0m  "
+        f"{i}\t\x1b[1m{i + 1:<{digits}}\x1b[0m  "
         f"{b.label}{' ' * (width - string_len_dwc(b.label))}"
-        f"  \x1b[2m· {b.hint}\x1b[0m"
+        f"\t\x1b[2m· {b.hint}\x1b[0m"
         for i, b in enumerate(buttons)
     )
