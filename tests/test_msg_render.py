@@ -128,7 +128,7 @@ class MsgRowsTest(unittest.TestCase):
         msg.msg["edit_date"] = 1
         with patch.object(config, "MSG_FLAGS", {}):
             rows = self.rows(view, msg)
-        self.assertEqual(rows[0][-3:], [("✓✓ ", FLAGS), ("✱ ", FLAGS), ("21:58", DIM)])
+        self.assertEqual(rows[0][-3:], [("✓✓ ", FLAGS), ("✎ ", FLAGS), ("21:58", DIM)])
         self.assertEqual(row_text(rows[1]), "   there")
         with patch.object(config, "MSG_FLAGS", {"edited": "E"}):
             self.assertTrue(row_text(self.rows(view, msg)[0]).endswith("✓✓ E 21:58"))
@@ -139,7 +139,7 @@ class MsgRowsTest(unittest.TestCase):
         view._is_marked = lambda msg_proxy: True
         with patch.object(config, "MSG_FLAGS", {}):
             row = row_text(self.rows(view, text_msg("hi"))[0])
-        self.assertTrue(row.endswith("✓✓ ◆ 21:58"))
+        self.assertTrue(row.endswith("✓✓ ▣ 21:58"))
         self.assertEqual(string_len_dwc(row), 29)
 
     def test_text_wraps_before_time(self) -> None:

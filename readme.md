@@ -168,27 +168,27 @@ NOTIFY_CMD = "terminal-notifier -title {title} -subtitle {subtitle} -message {ms
 VOICE_RECORD_CMD = "ffmpeg -f avfoundation -i ':0' -c:a libopus -b:a 32k {file_path}"
 
 # You can customize chat and msg flags however you want.
-# By default words will be used for readability, but you can make
-# it as simple as one letter flags like in mutt or add emojies
+# These are the defaults, override any of them, e.g. with one letter
+# flags like in mutt ("pinned": "P") or with emojis
 CHAT_FLAGS = {
     "online": "●",
-    "pinned": "P",
-    "muted": "M",
+    "pinned": "⚲",
+    "muted": "⊘",
     # chat is marked as unread
-    "unread": "U",
+    "unread": "●",
     # last msg haven't been seen by recipient
     "unseen": "✓",
-    "secret": "🔒",
+    "secret": "⚷",
     "seen": "✓✓",  # leave empty if you don't want to see it
 }
 MSG_FLAGS = {
-    "selected": "*",
-    "forwarded": "F",
-    "new": "N",
-    "unseen": "U",
-    "edited": "E",
-    "pending": "...",
-    "failed": "💩",
+    "selected": "▣",
+    "forwarded": "↪",
+    "new": "•",
+    "unseen": "✓",
+    "edited": "✎",
+    "pending": "◷",
+    "failed": "✗",
     "seen": "✓✓",  # leave empty if you don't want to see it
 }
 

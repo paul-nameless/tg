@@ -48,9 +48,9 @@ SELECTED_BG = parse_bg(config.SELECTED_STYLE)
 
 
 def edited_mark() -> str:
-    mark = config.MSG_FLAGS.get("edited", "✱").replace("\ufe0f", "")
+    mark = config.MSG_FLAGS.get("edited", EDITED_GLYPH).replace("\ufe0f", "")
     mark = truncate_to_len(mark, 1)
-    return mark if string_len_dwc(mark) == 1 else "✱"
+    return mark if string_len_dwc(mark) == 1 else EDITED_GLYPH
 
 
 def selected_color(fg: int, is_selected: bool) -> int:
@@ -101,8 +101,18 @@ ENTITY_STYLES = {
 
 MSG_INDENT = 3
 QUOTE_COLOR_SHIFT = 16
+EDITED_GLYPH = "✎"
+CHAT_FLAG_GLYPHS = {
+    "online": "●",
+    "pinned": "⚲",
+    "muted": "⊘",
+    "unread": "●",
+    "unseen": "✓",
+    "seen": "✓✓",
+    "secret": "⚷",
+}
 MSG_FLAG_GLYPHS = {
-    "selected": "◆",
+    "selected": "▣",
     "forwarded": "↪",
     "new": "•",
     "unseen": "✓",
@@ -527,7 +537,12 @@ class ChatView:
         end = self._put_right(
             y, width, f" {get_date(chat)}", selected_color(cyan, is_selected)
         )
-        self._put(y, 0, title, self._title_attr(chat, title, is_selected), end - 1)
+        online = self._online_label(chat)
+        end -= 1 + string_len_dwc(online)
+        x = self._put(y, 0, title, self._title_attr(chat, title, is_selected), end)
+        self._put(
+            y, x, online, selected_color(green, is_selected), x + string_len_dwc(online)
+        )
 
         y += 1
         action = _get_action_label(self.model.users, chat)
@@ -574,6 +589,9 @@ class ChatView:
             end,
         )
         x = self._put(y, x, title, self._title_attr(chat, title, is_selected), end)
+        x = self._put(
+            y, x, self._online_label(chat), selected_color(green, is_selected), end
+        )
         if sender:
             x = self._put(
                 y, x, f" {sender}:", self._sender_attr(sender, is_selected), end
@@ -598,7 +616,10 @@ class ChatView:
 
     @staticmethod
     def _flags_label(flags: list[str]) -> str:
-        return " ".join(config.CHAT_FLAGS.get(flag, flag) for flag in flags)
+        return " ".join(
+            config.CHAT_FLAGS.get(flag, CHAT_FLAG_GLYPHS.get(flag, flag))
+            for flag in flags
+        )
 
     def _fit_flags(self, flags: list[str], room: int) -> str:
         label = f" {self._flags_label(flags)}"
@@ -633,9 +654,6 @@ class ChatView:
         if action:
             flags.append(action)
 
-        if self.model.users.is_online(chat["id"]):
-            flags.append("online")
-
         if chat.get("is_pinned"):
             flags.append("pinned")
 
@@ -648,6 +666,12 @@ class ChatView:
             flags.append("secret")
 
         return flags
+
+    def _online_label(self, chat: dict[str, Any]) -> str:
+        if self.model.is_me(chat["id"]) or not self.model.users.is_online(chat["id"]):
+            return ""
+        mark = config.CHAT_FLAGS.get("online", CHAT_FLAG_GLYPHS["online"])
+        return f" {mark}" if mark else ""
 
     @staticmethod
     def _counter_flags(chat: dict[str, Any]) -> list[str]:
