@@ -516,22 +516,21 @@ class ChatView:
         end = self._put_right(
             y, width, f" {get_date(chat)}", selected_color(cyan, is_selected)
         )
-        flags = self._status_flags(chat, counter=self._counter_flags(chat))
-        title_room = min(string_len_dwc(title), max(1, end // 2))
-        status = self._fit_flags(flags, end - 1 - title_room)
-        end = self._put_right(y, end, status, self._unread_color(is_selected))
         self._put(y, 0, title, self._title_attr(chat, title, is_selected), end - 1)
 
         y += 1
-        if action := _get_action_label(self.model.users, chat):
-            self._put(y, 2, action, self._unread_color(is_selected), width)
+        action = _get_action_label(self.model.users, chat)
+        prefix = f"{sender}: " if sender else ""
+        preview = action or f"{prefix}{text or ''}"
+        preview_room = min(string_len_dwc(preview), max(1, (width - 2) // 2))
+        flags = self._status_flags(chat, counter=self._counter_flags(chat))
+        status = self._fit_flags(flags, width - 2 - preview_room)
+        end = self._put_right(y, width, status, self._unread_color(is_selected))
+        if action:
+            self._put(y, 2, action, self._unread_color(is_selected), end)
             return
-        x = 2
-        if sender:
-            x = self._put(
-                y, x, f"{sender}: ", self._sender_attr(sender, is_selected), width
-            )
-        self._put(y, x, text or "", self._preview_attr(is_selected), width)
+        x = self._put(y, 2, prefix, self._sender_attr(sender or "", is_selected), end)
+        self._put(y, x, text or "", self._preview_attr(is_selected), end)
 
     def _draw_one_row(
         self,
