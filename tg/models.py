@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 SERVER_LOAD_DELAY = 0.3
 LOCAL_TIMEOUT = 2
 SERVER_TIMEOUT = 30
+RETRY_DELAY = 5
 
 
 class Model:
@@ -43,6 +44,7 @@ class Model:
         self.copied_msgs: tuple[int, list[int]] = (0, [])
         self.loading: set[int] = set()
         self.history_end: set[int] = set()
+        self.retry_at: dict[int, float] = {}
         self.on_msgs_loaded: Callable[[], None] = lambda: None
         self.msgs.on_loaded = lambda: self.on_msgs_loaded()
 
@@ -81,7 +83,8 @@ class Model:
             chat_id, offset=offset, limit=limit, only_local=True
         )
         short = offset + limit > len(self.msgs.msg_ids[chat_id])
-        if short and chat_id not in self.history_end:
+        waiting = time.monotonic() < self.retry_at.get(chat_id, 0)
+        if short and chat_id not in self.history_end and not waiting:
             self.loading.add(chat_id)
             Thread(
                 target=self._load_from_server,
@@ -96,13 +99,13 @@ class Model:
             time.sleep(SERVER_LOAD_DELAY)
             if chat_id != self.current_chat_id:
                 return
-            before = len(self.msgs.msg_ids[chat_id])
-            self.msgs.fetch_msgs(chat_id, offset=offset, limit=limit)
-            added = len(self.msgs.msg_ids[chat_id]) > before
-            if not added:
+            msgs = self.msgs.load_more(chat_id, offset, limit)
+            if msgs == []:
                 self.history_end.add(chat_id)
+            added = msgs != []
         except Exception:
             log.exception("Loading messages of chat %s failed", chat_id)
+            self.retry_at[chat_id] = time.monotonic() + RETRY_DELAY
         finally:
             self.loading.discard(chat_id)
         if added:
@@ -657,6 +660,7 @@ class MsgModel:
                 except ValueError:
                     pass
                 self.msgs[chat_id].pop(msg_id, None)
+                self.replies.pop((chat_id, msg_id), None)
             self._reselect(chat_id, selected)
 
     def add_message(self, chat_id: int, msg: dict[str, Any]) -> None:
@@ -688,7 +692,7 @@ class MsgModel:
         # https://core.telegram.org/tdlib/docs/classtd_1_1td__api_1_1update_message_content_opened.html
 
     def update_msg(self, chat_id: int, msg_id: int, **fields: Any) -> None:
-        msg = self.msgs[chat_id].get(msg_id)
+        msg = self.msgs[chat_id].get(msg_id) or self.replies.get((chat_id, msg_id))
         if not msg:
             return
         msg.update(fields)
@@ -750,13 +754,18 @@ class MsgModel:
     def fetch_msgs(
         self, chat_id: int, offset: int = 0, limit: int = 10, only_local: bool = False
     ) -> list[tuple[int, dict[str, Any]]]:
-        if offset + limit > len(self.msg_ids[chat_id]):
-            msgs = self._fetch_msgs_until_limit(
-                chat_id, offset, offset + limit, only_local
-            )
-            for msg in msgs:
-                self.add_message(chat_id, msg)
+        self.load_more(chat_id, offset, limit, only_local)
         return self.local_msgs(chat_id, offset, limit)
+
+    def load_more(
+        self, chat_id: int, offset: int, limit: int, only_local: bool = False
+    ) -> list[dict[str, Any]] | None:
+        if offset + limit <= len(self.msg_ids[chat_id]):
+            return None
+        msgs = self._fetch_msgs_until_limit(chat_id, offset, offset + limit, only_local)
+        for msg in msgs:
+            self.add_message(chat_id, msg)
+        return msgs
 
     def local_msgs(
         self, chat_id: int, offset: int, limit: int

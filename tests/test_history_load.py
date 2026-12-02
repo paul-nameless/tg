@@ -110,6 +110,29 @@ class HistoryLoadTest(unittest.TestCase):
             model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
         thread.assert_not_called()
 
+    def test_messages_arriving_during_wait_are_not_end_of_history(self) -> None:
+        history = FakeHistory(local=[], server=[3, 2, 1])
+        model, _ = model_with(history)
+        for i in range(20, 30):
+            model.msgs.add_message(5, msg(i))
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(5, 0, 10)
+        self.assertEqual(history.calls, [])
+        self.assertNotIn(5, model.history_end)
+
+    def test_server_error_waits_before_retrying(self) -> None:
+        tg = MagicMock()
+        tg.get_chat_history.return_value = result(None)
+        tg.get_chat_history.return_value.error = True
+        model = Model(tg)
+        model.chats.id_by_index = MagicMock(return_value=5)
+        with patch.object(models, "SERVER_LOAD_DELAY", 0):
+            model._load_from_server(5, 0, 10)
+        self.assertNotIn(5, model.history_end)
+        with patch("tg.models.Thread") as thread:
+            model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
+        thread.assert_not_called()
+
     def test_timeout_is_not_end_of_history(self) -> None:
         tg = MagicMock()
         tg.get_chat_history.return_value = result(None, timeout=True)
@@ -144,6 +167,14 @@ class HistoryLoadTest(unittest.TestCase):
         loaded.assert_called_once()
         self.assertEqual(model.msgs.reply_message(5, 7), msg(7))
         self.assertEqual(tg.get_message.call_count, 1)
+
+    def test_reply_preview_follows_edits_and_deletes(self) -> None:
+        model = Model(MagicMock())
+        model.msgs.replies[(5, 7)] = msg(7)
+        model.msgs.update_msg(5, 7, content={"edited": True})
+        self.assertEqual(model.msgs.replies[(5, 7)]["content"], {"edited": True})
+        model.msgs.remove_messages(5, [7])
+        self.assertNotIn((5, 7), model.msgs.replies)
 
     def test_empty_reply_stops_retries(self) -> None:
         history = FakeHistory(local=[], server=[9])
