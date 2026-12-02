@@ -6,7 +6,7 @@ from curses import window
 from functools import partial
 from types import FrameType
 
-from tg import config
+from tg import colors, config
 from tg.tdlib import Tdlib, quiet_tdlib
 
 log = logging.getLogger(__name__)
@@ -65,7 +65,8 @@ def run_tui() -> None:
 
     utils.setup_log()
     utils.set_shorter_esc_delay()
-    utils.EMOJI_CLUSTERS = utils.detect_emoji_clusters()
+    utils.EMOJI_CLUSTERS, light = utils.probe_terminal()
+    colors.LIGHT = bool(light)
 
     wrapper(partial(run, tg))
 

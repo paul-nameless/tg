@@ -69,6 +69,7 @@ INDENT = 256
 GUTTER = 512
 REACTION = 1024
 HEART = 2048
+MINE = 4096
 
 STYLE_ATTRS = (
     (BOLD, curses.A_BOLD),
@@ -880,7 +881,7 @@ class MsgView:
             color = green
         else:
             color = white
-        bg = config.REACTION_MINE_BG if style & FLAGS else config.REACTION_BG
+        bg = config.REACTION_MINE_BG if style & MINE else config.REACTION_BG
         if style & REACTION and bg is not None:
             attr = get_color(color, bg)
             attr |= SELECTED if is_selected else 0
@@ -925,7 +926,7 @@ def reactions_line(reactions: list[dict[str, Any]]) -> Line:
         text = f"\xa0{label}\xa0{count}\xa0" if count > 1 else f"\xa0{label}\xa0"
         if line:
             line.append((" ", 0))
-        mine = FLAGS | BOLD if reaction.get("is_chosen") else 0
+        mine = MINE | BOLD if reaction.get("is_chosen") else 0
         heart = HEART if label.replace("\ufe0f", "") == "❤" else 0
         line.append((text, REACTION | mine | heart))
     return line

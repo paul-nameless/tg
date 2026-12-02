@@ -277,34 +277,47 @@ def string_len_dwc(string: str) -> int:
     return sum(char_width(c) for c in clusters(string))
 
 
-def detect_emoji_clusters() -> bool:
-    """Ask the terminal whether it draws emoji sequences in one 2-column cell"""
+def is_light(osc_reply: bytes) -> bool | None:
+    match = re.search(
+        rb"\]11;rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)", osc_reply
+    )
+    if not match:
+        return None
+    r, g, b = (int(h, 16) / (16 ** len(h) - 1) for h in match.groups())
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5
+
+
+def probe_terminal() -> tuple[bool, bool | None]:
+    """Ask the terminal whether it draws emoji sequences in one 2-column cell
+    and whether its background is light"""
     try:
         fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
     except OSError:
-        return False
+        return False, None
     try:
         old = termios.tcgetattr(fd)
     except termios.error:
         os.close(fd)
-        return False
+        return False, None
+    resp = b""
     try:
         new = termios.tcgetattr(fd)
         new[3] &= ~(termios.ICANON | termios.ECHO)
         termios.tcsetattr(fd, termios.TCSANOW, new)
-        os.write(fd, "\r\u26a0\ufe0f\U0001f468\u200d\U0001f469\x1b[6n".encode())
-        resp = b""
+        query = "\x1b]11;?\x1b\\\r\u26a0\ufe0f\U0001f468\u200d\U0001f469\x1b[6n"
+        os.write(fd, query.encode())
         while not re.search(rb"\x1b\[\d+;\d+R", resp):
             if not select.select([fd], [], [], 0.5)[0]:
-                return False
+                termios.tcflush(fd, termios.TCIFLUSH)
+                return False, is_light(resp)
             chunk = os.read(fd, 64)
             if not chunk:
-                return False
+                return False, is_light(resp)
             resp += chunk
         match = re.search(rb"\x1b\[\d+;(\d+)R", resp)
-        return match is not None and int(match.group(1)) == 5
+        return match is not None and int(match.group(1)) == 5, is_light(resp)
     except (OSError, termios.error):
-        return False
+        return False, is_light(resp)
     finally:
         try:
             os.write(fd, b"\r\x1b[2K")

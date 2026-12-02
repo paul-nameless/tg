@@ -7,7 +7,7 @@ from tg.controllers import emoji_name, reaction_choices
 from tg.msg import MsgProxy
 from tg.update_handlers import update_message_interaction_info
 from tg.utils import wrap_spans
-from tg.views import BOLD, FLAGS, HEART, REACTION, MsgView, reactions_line
+from tg.views import BOLD, HEART, MINE, REACTION, MsgView, reactions_line
 
 
 def emoji(char: str, premium: bool = False) -> dict[str, Any]:
@@ -34,7 +34,7 @@ class ReactionsLineTest(unittest.TestCase):
         self.assertEqual(
             line,
             [
-                (f"{nb}👍{nb}3{nb}", REACTION | FLAGS | BOLD),
+                (f"{nb}👍{nb}3{nb}", REACTION | MINE | BOLD),
                 (" ", 0),
                 (f"{nb}◆{nb}", REACTION),
                 (" ", 0),

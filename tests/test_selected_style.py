@@ -1,7 +1,33 @@
 import curses
 import unittest
+from unittest.mock import patch
 
+from tg import colors
 from tg.colors import parse_bg, parse_style
+from tg.utils import is_light
+
+
+class ThemeTest(unittest.TestCase):
+    def test_light_theme_turns_dark_backgrounds_light(self) -> None:
+        with patch.object(colors, "LIGHT", True):
+            self.assertEqual(colors.themed(236), 253)
+            self.assertEqual(colors.themed(24), 153)
+            self.assertEqual(colors.themed(-1), -1)
+            self.assertEqual(colors.themed(4), 4)
+            self.assertEqual(colors.themed(254), 254)
+            self.assertEqual(colors.themed(153), 153)
+            self.assertEqual(colors.themed(21), 105)
+            self.assertEqual(colors.themed(16), 255)
+            self.assertEqual(colors.themed(59), 251)
+            self.assertEqual(colors.themed_fg(colors.white), -1)
+            self.assertEqual(colors.themed_fg(colors.cyan), colors.cyan)
+        self.assertEqual(colors.themed_fg(colors.white), colors.white)
+        self.assertEqual(colors.themed(236), 236)
+
+    def test_light_background_reply(self) -> None:
+        self.assertTrue(is_light(b"\x1b]11;rgb:fafa/f4f4/eded\x1b\\"))
+        self.assertFalse(is_light(b"\x1b]11;rgb:19/17/24\x07"))
+        self.assertIsNone(is_light(b""))
 
 
 class SelectedStyleTest(unittest.TestCase):

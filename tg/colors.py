@@ -2,8 +2,9 @@ import curses
 
 DEFAULT_FG = curses.COLOR_WHITE
 DEFAULT_BG = curses.COLOR_BLACK
-COLOR_PAIRS = {(10, 10): 0}
-COLOR_PAIRS = {}
+COLOR_PAIRS: dict[tuple[int, int], int] = {}
+LIGHT: bool = False
+CUBE_LEVELS = (0, 95, 135, 175, 215, 255)
 
 # colors
 black = curses.COLOR_BLACK
@@ -56,6 +57,34 @@ def parse_bg(style: str) -> int | None:
     return None
 
 
+def themed(color: int) -> int:
+    """Background color for the current theme: dark greys and colors turn light"""
+    if not LIGHT or color < 16:
+        return color
+    if color >= 232:
+        return 255 - (color - 232) // 2 if color < 244 else color
+    rgb = ((color - 16) // 36, (color - 16) // 6 % 6, (color - 16) % 6)
+    if len(set(rgb)) == 1:
+        return themed(min(255, 232 + max(0, CUBE_LEVELS[rgb[0]] - 3) // 10))
+    if _luminance(rgb) > 128:
+        return color
+    rgb = tuple(c + 5 - max(rgb) for c in rgb)
+    if _luminance(rgb) <= 128:
+        rgb = tuple(c + (5 - c) // 2 for c in rgb)
+    r, g, b = rgb
+    return 16 + 36 * r + 6 * g + b
+
+
+def _luminance(rgb: tuple[int, ...]) -> float:
+    r, g, b = (CUBE_LEVELS[c] for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def themed_fg(fg: int) -> int:
+    """White text in a light theme uses the terminal's own text color"""
+    return -1 if LIGHT and fg == white else fg
+
+
 def get_color(fg: int, bg: int) -> int:
     """Returns the curses color pair for the given fg/bg combination."""
 
@@ -63,7 +92,7 @@ def get_color(fg: int, bg: int) -> int:
     if key not in COLOR_PAIRS:
         size = len(COLOR_PAIRS)
         try:
-            curses.init_pair(size, fg, bg)
+            curses.init_pair(size, themed_fg(fg), themed(bg))
         except (curses.error, ValueError):
             # If curses.use_default_colors() failed during the initialization
             # of curses, then using -1 as fg or bg will fail as well, which
@@ -74,7 +103,7 @@ def get_color(fg: int, bg: int) -> int:
                 bg = DEFAULT_BG
 
             try:
-                curses.init_pair(size, fg, bg)
+                curses.init_pair(size, themed_fg(fg), themed(bg))
             except (curses.error, ValueError):
                 # If this fails too, colors are probably not supported
                 size = 0
