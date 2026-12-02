@@ -3,8 +3,10 @@ import itertools
 import logging
 import os
 import sys
+import unicodedata
 from _curses import window
 from datetime import date, datetime
+from itertools import groupby
 from typing import Any, cast
 
 from tg import config, utils
@@ -12,6 +14,7 @@ from tg.buttons import Button, msg_buttons
 from tg.colors import (
     bold,
     cyan,
+    dim,
     get_color,
     green,
     magenta,
@@ -409,6 +412,12 @@ class StatusView:
         return buff, pos
 
 
+def _is_emoji(cluster: str) -> bool:
+    return is_emoji_cluster(cluster) or (
+        char_width(cluster) == 2 and unicodedata.category(cluster[0]) == "So"
+    )
+
+
 class ChatView:
     def __init__(self, stdscr: window, model: Model) -> None:
         self.stdscr = stdscr
@@ -424,17 +433,40 @@ class ChatView:
         if width:
             self.win.resize(self.h, self.w)
 
+    def page_size(self) -> int:
+        return max(1, (self.h - 1) // self._rows())
+
+    @staticmethod
+    def _rows() -> int:
+        return 2 if config.CHAT_ROWS > 1 else 1
+
     def _msg_color(self, is_selected: bool = False) -> int:
         return selected_color(white, is_selected)
 
     def _unread_color(self, is_selected: bool = False) -> int:
         return selected_color(magenta, is_selected)
 
-    def _chat_attributes(
-        self, is_selected: bool, title: str, user: str | None
-    ) -> tuple[int, ...]:
-        colors = (cyan, get_color_by_str(title), get_color_by_str(user or ""), white)
-        return tuple(selected_color(color, is_selected) for color in colors)
+    def _put(self, y: int, x: int, text: str, attr: int, end: int) -> int:
+        room = end - x
+        if room <= 0 or not text:
+            return x
+        if string_len_dwc(text) > room:
+            text = truncate_to_len(text, room - 1) + "…"
+        if not attr & dim:
+            self.win.addstr(y, x, text, attr)
+            return x + string_len_dwc(text)
+        for is_emoji, run in groupby(clusters(text), _is_emoji):
+            part = "".join(run)
+            self.win.addstr(y, x, part, attr & ~dim if is_emoji else attr)
+            x += string_len_dwc(part)
+        return x
+
+    def _put_right(self, y: int, end: int, text: str, attr: int) -> int:
+        if not text.strip():
+            return end
+        x = max(0, end - string_len_dwc(text))
+        self.win.addstr(y, x, truncate_to_len(text, end - x), attr)
+        return x
 
     def draw(
         self, current: int, chats: list[dict[str, Any]], title: str = "Chats"
@@ -443,60 +475,134 @@ class ChatView:
             self.win.drop_all_stamps()
             return
         self.win.erase()
-        line = curses.ACS_VLINE
         width = self.w - 1
+        rows = self._rows()
 
-        self.win.vline(0, width, line, self.h)
+        self.win.vline(0, width, curses.ACS_VLINE, self.h)
         self.win.addstr(0, 0, title.center(width)[:width], get_color(cyan, -1) | bold)
 
-        for i, chat in enumerate(chats, 1):
-            is_selected = i == current + 1
-            date = get_date(chat)
-            title = reshape_rtl(chat["title"])
-            offset = 0
-
-            last_msg_sender, last_msg = self._get_last_msg_data(chat)
-            sender_label = f" {last_msg_sender}" if last_msg_sender else ""
-            flags = self._get_flags(chat)
-            flags_len = string_len_dwc(flags)
-
+        date_width = max((string_len_dwc(get_date(chat)) for chat in chats), default=0)
+        for i, chat in enumerate(chats):
+            y = 1 + i * rows
+            if y + rows > self.h:
+                break
+            is_selected = i == current
             if is_selected and SELECTED_BG is not None:
-                self.win.addstr(i, 0, " " * width, self._msg_color(True))
-            if flags:
-                self.win.addstr(
-                    i,
-                    max(0, width - flags_len),
-                    truncate_to_len(flags, width)[-width:],
-                    # flags[-width:],
-                    self._unread_color(is_selected),
-                )
-
-            for attr, elem in zip(
-                self._chat_attributes(is_selected, title, last_msg_sender),
-                [f"{date} ", title, sender_label, f" {last_msg}"],
-            ):
-                if not elem:
-                    continue
-                item = truncate_to_len(elem, max(0, width - offset - flags_len))
-
-                if len(item) > 1:
-                    self.win.addstr(i, offset, item, attr)
-                    offset += string_len_dwc(elem)
+                for row in range(rows):
+                    self.win.addstr(y + row, 0, " " * width, self._msg_color(True))
+            if rows == 2:
+                self._draw_two_rows(y, width, chat, is_selected)
+            else:
+                self._draw_one_row(y, width, chat, is_selected, date_width)
 
         self._refresh()
 
+    def _title_attr(self, chat: dict[str, Any], title: str, is_selected: bool) -> int:
+        attr = selected_color(get_color_by_str(title), is_selected)
+        return attr | bold if self._is_unread(chat) else attr
+
+    def _sender_attr(self, sender: str, is_selected: bool) -> int:
+        return selected_color(get_color_by_str(sender), is_selected)
+
+    def _preview_attr(self, is_selected: bool) -> int:
+        return self._msg_color(is_selected) | dim
+
+    def _draw_two_rows(
+        self, y: int, width: int, chat: dict[str, Any], is_selected: bool
+    ) -> None:
+        title = reshape_rtl(chat["title"])
+        sender, text = self._get_last_msg_data(chat)
+
+        end = self._put_right(
+            y, width, f" {get_date(chat)}", selected_color(cyan, is_selected)
+        )
+        flags = self._status_flags(chat, counter=self._counter_flags(chat))
+        title_room = min(string_len_dwc(title), max(1, end // 2))
+        status = self._fit_flags(flags, end - 1 - title_room)
+        end = self._put_right(y, end, status, self._unread_color(is_selected))
+        self._put(y, 0, title, self._title_attr(chat, title, is_selected), end - 1)
+
+        y += 1
+        if action := _get_action_label(self.model.users, chat):
+            self._put(y, 2, action, self._unread_color(is_selected), width)
+            return
+        x = 2
+        if sender:
+            x = self._put(
+                y, x, f"{sender}: ", self._sender_attr(sender, is_selected), width
+            )
+        self._put(y, x, text or "", self._preview_attr(is_selected), width)
+
+    def _draw_one_row(
+        self,
+        y: int,
+        width: int,
+        chat: dict[str, Any],
+        is_selected: bool,
+        date_width: int,
+    ) -> None:
+        title = reshape_rtl(chat["title"])
+        sender, text = self._get_last_msg_data(chat)
+
+        flags = self._status_flags(
+            chat,
+            _get_action_label(self.model.users, chat),
+            self._counter_flags(chat),
+        )
+        end = self._put_right(
+            y,
+            width,
+            f" {self._flags_label(flags)}",
+            self._unread_color(is_selected),
+        )
+        end -= 1
+        x = self._put(
+            y,
+            0,
+            f"{get_date(chat):<{date_width}} ",
+            selected_color(cyan, is_selected),
+            end,
+        )
+        x = self._put(y, x, title, self._title_attr(chat, title, is_selected), end)
+        if sender:
+            x = self._put(
+                y, x, f" {sender}:", self._sender_attr(sender, is_selected), end
+            )
+        self._put(y, x, f" {text or ''}", self._preview_attr(is_selected), end)
+
     def _get_last_msg_data(self, chat: dict[str, Any]) -> tuple[str | None, str | None]:
         user, last_msg = get_last_msg(chat, self.model.users)
-        last_msg = last_msg.replace("\n", " ")
+        last_msg = " ".join(last_msg.split())
         if user:
-            last_msg_sender = self.model.users.get_user_label(user)
             chat_type = get_chat_type(chat)
             if chat_type and is_group(chat_type):
-                return last_msg_sender, last_msg
+                if self.model.is_me(user):
+                    return "You", last_msg
+                return self.model.users.get_user_label(user), last_msg
 
         return None, last_msg
 
-    def _get_flags(self, chat: dict[str, Any]) -> str:
+    @staticmethod
+    def _is_unread(chat: dict[str, Any]) -> bool:
+        return bool(chat["is_marked_as_unread"] or chat["unread_count"])
+
+    @staticmethod
+    def _flags_label(flags: list[str]) -> str:
+        return " ".join(config.CHAT_FLAGS.get(flag, flag) for flag in flags)
+
+    def _fit_flags(self, flags: list[str], room: int) -> str:
+        label = f" {self._flags_label(flags)}"
+        while flags and string_len_dwc(label) > room:
+            flags = flags[1:]
+            label = f" … {self._flags_label(flags)}".rstrip()
+        return label if string_len_dwc(label) <= room else ""
+
+    def _status_flags(
+        self,
+        chat: dict[str, Any],
+        action: str | None = None,
+        counter: list[str] | None = None,
+    ) -> list[str]:
         flags = []
 
         msg = chat.get("last_message")
@@ -506,7 +612,6 @@ class ChatView:
             and msg["id"] > chat["last_read_outbox_message_id"]
             and not self.model.is_me(chat["id"])
         ):
-            # last msg haven't been seen by recipient
             flags.append("unseen")
         elif (
             msg
@@ -515,8 +620,8 @@ class ChatView:
         ):
             flags.append("seen")
 
-        if action_label := _get_action_label(self.model.users, chat):
-            flags.append(action_label)
+        if action:
+            flags.append(action)
 
         if self.model.users.is_online(chat["id"]):
             flags.append("online")
@@ -527,18 +632,20 @@ class ChatView:
         if self.model.chats.is_muted(chat):
             flags.append("muted")
 
-        if chat["is_marked_as_unread"]:
-            flags.append("unread")
-        elif chat["unread_count"]:
-            flags.append(str(chat["unread_count"]))
+        flags.extend(counter or [])
 
         if get_chat_type(chat) == ChatType.chatTypeSecret:
             flags.append("secret")
 
-        label = " ".join(config.CHAT_FLAGS.get(flag, flag) for flag in flags)
-        if label:
-            return f" {label}"
-        return label
+        return flags
+
+    @staticmethod
+    def _counter_flags(chat: dict[str, Any]) -> list[str]:
+        if chat["is_marked_as_unread"]:
+            return ["unread"]
+        if chat["unread_count"]:
+            return [str(chat["unread_count"])]
+        return []
 
 
 class MsgView:

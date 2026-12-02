@@ -31,7 +31,7 @@ class UnreadCountTest(unittest.TestCase):
 
     def title(self, unread: int, width: int = 40) -> str:
         mocks = MagicMock()
-        mocks.view.chats.h = 10
+        mocks.view.chats.page_size.return_value = 9
         mocks.view.chats.w = width
         mocks.model.current_chat = 0
         mocks.model.chats.title = "Chats"

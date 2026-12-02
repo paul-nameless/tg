@@ -225,6 +225,9 @@ TODAY_LABEL = "Today"  # e.g. "Hoy", "Сегодня"
 # show the chat list next to messages, toggle with z
 CHAT_LIST_IN_MSGS = True
 
+# lines per chat in the chat list: 2 puts the preview under the title, 1 is compact
+CHAT_ROWS = 2
+
 # highlight of the selected chat/message: reverse, bold, underline, dim, standout,
 # bg:N for a background color (0-255, e.g. "bg:236" for dark grey), or combined like "bg:236+bold"
 SELECTED_STYLE = "reverse"

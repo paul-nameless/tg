@@ -998,7 +998,7 @@ class Controller:
         self.queue.put(self._render_chats)
 
     def _render_chats(self) -> None:
-        page_size = self.view.chats.h - 1
+        page_size = self.view.chats.page_size()
         chats = self.model.get_chats(
             self.model.current_chat, page_size, MSGS_LEFT_SCROLL_THRESHOLD
         )
