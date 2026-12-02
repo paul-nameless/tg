@@ -29,9 +29,10 @@ class UnreadCountTest(unittest.TestCase):
             update_unread_chat_count(controller, {"chat_list": {"@type": chat_list}})
             self.assertEqual(controller.render_chats.call_count, renders)
 
-    def title(self, unread: int) -> str:
+    def title(self, unread: int, width: int = 40) -> str:
         mocks = MagicMock()
         mocks.view.chats.h = 10
+        mocks.view.chats.w = width
         mocks.model.current_chat = 0
         mocks.model.chats.title = "Chats"
         mocks.tg.unread_chat_count = unread
@@ -41,6 +42,7 @@ class UnreadCountTest(unittest.TestCase):
     def test_title_shows_unread_chats(self) -> None:
         self.assertEqual(self.title(10), "Chats (10 unread)")
         self.assertEqual(self.title(0), "Chats")
+        self.assertEqual(self.title(10, width=16), "Chats (10)")
 
 
 class OpenChatTest(unittest.TestCase):

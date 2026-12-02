@@ -1007,7 +1007,8 @@ class Controller:
         )
         title = self.model.chats.title
         if unread := self.tg.unread_chat_count:
-            title += f" ({unread} unread)"
+            full = f"{title} ({unread} unread)"
+            title = full if len(full) < self.view.chats.w else f"{title} ({unread})"
         self.view.chats.draw(selected_chat, chats, title)
 
     def render_msgs(self) -> None:
