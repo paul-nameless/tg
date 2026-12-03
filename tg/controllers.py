@@ -1084,12 +1084,16 @@ class Controller:
 
     def refresh_current_chat(self, current_chat_id: int | None, chat_id: int) -> None:
         if current_chat_id is None:
+            self.render_chats()
             return
         index = self.model.current_chat
-        for i, chat in enumerate(self.model.chats.chats):
+        chats = self.model.chats.chats
+        for i, chat in enumerate(chats):
             if chat["id"] == current_chat_id:
                 self.model.current_chat = i
                 break
+        else:
+            self.model.current_chat = min(index, max(len(chats) - 1, 0))
         self.render_chats()
         moved = index != self.model.current_chat
         gone = self.model.current_chat_id != current_chat_id

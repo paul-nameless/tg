@@ -100,3 +100,21 @@ class TargetedRenderTest(unittest.TestCase):
         ctrl.refresh_current_chat(OPEN, SHOWN)
         self.assertEqual(ctrl.model.current_chat, 1)
         msgs.assert_called_once()
+
+    def test_removed_last_open_chat_selects_new_last(self) -> None:
+        ctrl = controller()
+        chats = ctrl.model.chats.chats
+        ctrl.model.current_chat = len(chats) - 1
+        ctrl.model.chats.chats = chats[:-1]
+        msgs = MagicMock()
+        ctrl.render_msgs = msgs
+        ctrl.refresh_current_chat(HIDDEN, HIDDEN)
+        self.assertEqual(ctrl.model.current_chat_id, chats[-2]["id"])
+        msgs.assert_called_once()
+
+    def test_chat_list_redraws_without_open_chat(self) -> None:
+        ctrl = controller()
+        chats = MagicMock()
+        ctrl.render_chats = chats
+        ctrl.refresh_current_chat(None, SHOWN)
+        chats.assert_called_once()
