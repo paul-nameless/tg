@@ -1,4 +1,6 @@
+import curses
 import logging.handlers
+import os
 import signal
 import sys
 import threading
@@ -13,7 +15,7 @@ log = logging.getLogger(__name__)
 
 
 def run(tg: Tdlib, stdscr: window) -> None:
-    from tg import update_handlers
+    from tg import update_handlers, utils
     from tg.controllers import Controller
     from tg.models import Model
     from tg.views import ChatView, MsgView, StatusView, View
@@ -34,6 +36,23 @@ def run(tg: Tdlib, stdscr: window) -> None:
 
     # hanlde resize of terminal correctly
     signal.signal(signal.SIGWINCH, controller.resize_handler)
+
+    def stop_signal_handler(sig: int, frame: FrameType | None) -> None:
+        suspended = curses.isendwin()
+        was_on = utils.mouse(False)
+        if not suspended:
+            curses.endwin()
+        signal.signal(signal.SIGTSTP, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTSTP)
+        signal.signal(signal.SIGTSTP, stop_signal_handler)
+        if suspended:
+            return
+        utils.mouse(was_on)
+        stdscr.refresh()
+        controller.resize()
+
+    if config.MOUSE:
+        signal.signal(signal.SIGTSTP, stop_signal_handler)
 
     for msg_type, handler in update_handlers.handlers.items():
         tg.add_update_handler(msg_type, partial(handler, controller))
@@ -75,6 +94,7 @@ def run_tui() -> None:
     try:
         wrapper(partial(run, tg))
     finally:
+        utils.mouse(False)
         if config.TERMINAL_TITLE:
             sys.stdout.write("\x1b[23;0t")
             sys.stdout.flush()

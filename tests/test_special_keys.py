@@ -38,7 +38,7 @@ class SpecialKeyTest(unittest.TestCase):
 def read_keys(*chars: Any) -> tuple[int, str]:
     view = View.__new__(View)
     stdscr = mock.Mock()
-    stdscr.get_wch.side_effect = list(chars)
+    stdscr.get_wch.side_effect = [*chars, curses.error()]
     view.stdscr = stdscr
     return view.get_keys()
 

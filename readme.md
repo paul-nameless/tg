@@ -179,6 +179,10 @@ MSG_FLAGS = NERD_MSG_FLAGS
 MSG_KIND_GLYPHS = NERD_MSG_KIND_GLYPHS
 # MSG_FLAGS = {**NERD_MSG_FLAGS, "seen": ""}  # Nerd icons, but hide "seen"
 
+# click a chat to switch to it, scroll messages and chats with the wheel;
+# while it's on, hold Shift (Option in some terminals) to select text
+MOUSE = True
+
 # use this app to open url when there are multiple
 URL_VIEW = "urlview"
 

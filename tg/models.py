@@ -33,10 +33,6 @@ SERVER_TIMEOUT = 30
 RETRY_DELAY = 5
 
 
-def chats_offset(current_position: int, page_size: int, threshold: int) -> int:
-    return max(threshold - (page_size - current_position), 0)
-
-
 class Model:
     def __init__(self, tg: Tdlib) -> None:
         self.tg = tg
@@ -44,6 +40,7 @@ class Model:
         self.msgs = MsgModel(tg)
         self.users = UserModel(tg)
         self.current_chat = 0
+        self.chats_top = 0
         self.downloads: dict[int, tuple[int, int]] = {}
         self.selected: dict[int, list[int]] = defaultdict(list)
         self.copied_msgs: tuple[int, list[int]] = (0, [])
@@ -220,18 +217,18 @@ class Model:
             self.view_current_msg()
         return is_prev
 
-    def get_chats(
-        self,
-        current_position: int = 0,
-        page_size: int = 10,
-        msgs_left_scroll_threshold: int = 10,
-    ) -> list[dict[str, Any]]:
-        offset = chats_offset(current_position, page_size, msgs_left_scroll_threshold)
+    def get_chats(self, page_size: int, threshold: int) -> list[dict[str, Any]]:
+        last_row = max(page_size - threshold, 0)
+        current, top = self.current_chat, self.chats_top
+        if current < top:
+            top = 0 if top - current > 1 and current <= last_row else current
+        end = max(len(self.chats.chats) - 1 - last_row, 0)
+        self.chats_top = max(min(top, end), current - last_row, 0)
+        offset = self.chats_top
         return self.chats.fetch_chats(offset=offset, limit=offset + page_size)
 
-    def is_chat_visible(self, chat_id: int, page_size: int, threshold: int) -> bool:
-        offset = chats_offset(self.current_chat, page_size, threshold)
-        shown = self.chats.chats[offset : offset + page_size]
+    def is_chat_visible(self, chat_id: int, page_size: int) -> bool:
+        shown = self.chats.chats[self.chats_top : self.chats_top + page_size]
         return any(chat["id"] == chat_id for chat in shown)
 
     def send_message(self, text: str) -> bool:

@@ -125,6 +125,7 @@ MULTICHAR_KEYBINDINGS = (
 )
 
 
+WHEEL_KEYS = {64: "<Up>", 65: "<Down>"}
 SPECIAL_KEYS = {
     curses.KEY_DOWN: "<Down>",
     curses.KEY_UP: "<Up>",
@@ -290,6 +291,8 @@ class View:
         # init white color first to initialize colors correctly
         get_color(white, -1)
 
+        utils.mouse(True)
+        self.mouse = (-1, -1)
         self.stdscr = stdscr
         self.chats = chat_view
         self.msgs = msg_view
@@ -315,6 +318,15 @@ class View:
         curses.endwin()
         self.stdscr.refresh()
 
+    def _mouse_event(self, prefix: str) -> str | None:
+        report = read_mouse_report(self.stdscr, prefix)
+        if report is None:
+            return None
+        key, position = report
+        if key == "<Mouse>":
+            self.mouse = position
+        return key
+
     def get_keys(self) -> tuple[int, str]:
         keys = repeat_factor = ""
 
@@ -324,6 +336,10 @@ class View:
             except curses.error:
                 break
             log.debug("raw ch: %r", ch)
+            if ch == "\x1b" and (mouse := self._mouse_event("[<")):
+                return 1, mouse
+            if ch == curses.KEY_MOUSE:
+                return 1, self._mouse_event("") or "UNKNOWN"
             if isinstance(ch, int):
                 keys += SPECIAL_KEYS.get(ch, "")
                 break
@@ -337,6 +353,39 @@ class View:
                 break
 
         return cast(int, num(repeat_factor, default=1)), keys or "UNKNOWN"
+
+
+def read_mouse_report(
+    win: "window | Win", prefix: str
+) -> tuple[str, tuple[int, int]] | None:
+    win.nodelay(True)
+    read: list[str | int] = []
+    try:
+        while len(read) < 20:
+            ch = win.get_wch()
+            read.append(ch)
+            seq = "".join(c for c in read if isinstance(c, str))
+            started = seq.startswith(prefix) or prefix.startswith(seq)
+            if isinstance(ch, int) or not started or ch in "Mm":
+                break
+    except curses.error:
+        pass
+    finally:
+        win.nodelay(False)
+    seq = "".join(c for c in read if isinstance(c, str))
+    complete = len(seq) == len(read) and seq[-1:] in ("M", "m")
+    if not (complete and seq.startswith(prefix)):
+        if prefix:
+            for ch in reversed(read):
+                curses.unget_wch(ch) if isinstance(ch, str) else curses.ungetch(ch)
+        return None
+    try:
+        button, x, y = (int(part) for part in seq[len(prefix) : -1].split(";"))
+    except ValueError:
+        return "UNKNOWN", (-1, -1)
+    if button == 0 and seq.endswith("M"):
+        return "<Mouse>", (x - 1, y - 1)
+    return WHEEL_KEYS.get(button, "UNKNOWN"), (-1, -1)
 
 
 class StatusView:
@@ -362,6 +411,7 @@ class StatusView:
         self._refresh()
 
     def get_input(self, prefix: str = "") -> str | None:
+        utils.mouse(False)
         curses.curs_set(1)
         buff = ""
         pos = 0
@@ -375,6 +425,11 @@ class StatusView:
                 cursor = string_len_dwc(prefix + buff[start:pos])
 
                 key = self.win.get_wch(0, min(cursor, self.w - 1))
+                if key == curses.KEY_MOUSE:
+                    read_mouse_report(self.win, "")
+                    continue
+                if key == "\x1b" and read_mouse_report(self.win, "[<"):
+                    continue
                 if isinstance(key, int):
                     if key == curses.KEY_ENTER:
                         break
@@ -399,6 +454,7 @@ class StatusView:
             curses.curs_set(0)
             curses.cbreak()
             curses.noecho()
+            utils.mouse(True)
 
         return buff
 
@@ -448,6 +504,12 @@ class ChatView:
 
     def page_size(self) -> int:
         return max(1, (self.h - 1) // self._rows())
+
+    def slot_at(self, x: int, y: int) -> int | None:
+        if not 0 <= x < self.w - 1 or not 1 <= y < self.h:
+            return None
+        slot = (y - 1) // self._rows()
+        return slot if slot < self.page_size() else None
 
     @staticmethod
     def _rows() -> int:

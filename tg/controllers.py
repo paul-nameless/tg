@@ -866,6 +866,17 @@ class Controller:
         self.chat_size = 0.5
         self.resize()
 
+    @bind(chat_handler, ["<Mouse>"])
+    @bind(msg_handler, ["<Mouse>"])
+    def click(self) -> None:
+        """Switch to the clicked chat"""
+        slot = self.view.chats.slot_at(*self.view.mouse)
+        if slot is None:
+            return
+        index = self.model.chats_top + slot
+        if index != self.model.current_chat and self.model.set_current_chat(index):
+            self.render()
+
     @bind(chat_handler, ["g"])
     def top_chat(self) -> None:
         if self.model.first_chat():
@@ -1029,12 +1040,8 @@ class Controller:
 
     def _render_chats(self) -> None:
         page_size = self.view.chats.page_size()
-        chats = self.model.get_chats(
-            self.model.current_chat, page_size, MSGS_LEFT_SCROLL_THRESHOLD
-        )
-        selected_chat = min(
-            self.model.current_chat, page_size - MSGS_LEFT_SCROLL_THRESHOLD
-        )
+        chats = self.model.get_chats(page_size, MSGS_LEFT_SCROLL_THRESHOLD)
+        selected_chat = self.model.current_chat - self.model.chats_top
         title = self.model.chats.title
         unread = self.tg.unread_chat_count
         self.view.set_title(
@@ -1102,7 +1109,7 @@ class Controller:
 
     def render_chat(self, chat_id: int) -> None:
         page_size = self.view.chats.page_size()
-        if self.model.is_chat_visible(chat_id, page_size, MSGS_LEFT_SCROLL_THRESHOLD):
+        if self.model.is_chat_visible(chat_id, page_size):
             self.render_chats()
         self.render_msgs_of(chat_id)
 

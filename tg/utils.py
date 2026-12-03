@@ -431,6 +431,18 @@ def copy_to_clipboard(text: str) -> None:
     subprocess.run(config.COPY_CMD, text=True, input=text, shell=True, check=False)
 
 
+MOUSE_ON = False
+
+
+def mouse(on: bool) -> bool:
+    global MOUSE_ON
+    was_on, MOUSE_ON = MOUSE_ON, on and config.MOUSE
+    if config.MOUSE:
+        sys.stdout.write("\x1b[?1000h\x1b[?1006h" if on else "\x1b[?1006l\x1b[?1000l")
+        sys.stdout.flush()
+    return was_on
+
+
 class suspend:
     # FIXME: can't explicitly set type "View" due to circular import
     def __init__(self, view: Any) -> None:
@@ -462,6 +474,8 @@ class suspend:
         curses.nocbreak()
         self.view.stdscr.keypad(False)
         curses.curs_set(1)
+        if mouse(False):
+            curses.flushinp()
         curses.endwin()
         return self
 
@@ -480,6 +494,7 @@ class suspend:
         curses.curs_set(0)
         curses.doupdate()
         self.view.draw_stamps()
+        mouse(True)
 
 
 def set_shorter_esc_delay(delay: int = 25) -> None:
