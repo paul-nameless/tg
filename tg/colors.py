@@ -80,9 +80,33 @@ def _luminance(rgb: tuple[int, ...]) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
+LIGHT_FG = {
+    1: 124,
+    2: 22,
+    3: 94,
+    4: 25,
+    5: 90,
+    6: 24,
+    8: 241,
+    9: 160,
+    10: 28,
+    11: 130,
+    12: 26,
+    13: 127,
+    14: 30,
+}
+
+
 def themed_fg(fg: int) -> int:
-    """White text in a light theme uses the terminal's own text color"""
-    return -1 if LIGHT and fg == white else fg
+    """In a light theme white text uses the terminal's own text color
+    and the pale basic colors turn into darker shades of the same hue"""
+    if not LIGHT:
+        return fg
+    if fg in (white, 15):
+        return -1
+    if getattr(curses, "COLORS", 0) < 256:
+        return fg
+    return LIGHT_FG.get(fg, fg)
 
 
 def get_color(fg: int, bg: int) -> int:

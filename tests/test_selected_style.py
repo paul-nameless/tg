@@ -9,7 +9,10 @@ from tg.utils import is_light
 
 class ThemeTest(unittest.TestCase):
     def test_light_theme_turns_dark_backgrounds_light(self) -> None:
-        with patch.object(colors, "LIGHT", True):
+        with (
+            patch.object(colors, "LIGHT", True),
+            patch.object(curses, "COLORS", 256, create=True),
+        ):
             self.assertEqual(colors.themed(236), 253)
             self.assertEqual(colors.themed(24), 153)
             self.assertEqual(colors.themed(-1), -1)
@@ -20,7 +23,11 @@ class ThemeTest(unittest.TestCase):
             self.assertEqual(colors.themed(16), 255)
             self.assertEqual(colors.themed(59), 251)
             self.assertEqual(colors.themed_fg(colors.white), -1)
-            self.assertEqual(colors.themed_fg(colors.cyan), colors.cyan)
+            self.assertEqual(colors.themed_fg(colors.magenta), 90)
+            self.assertEqual(colors.themed_fg(15), -1)
+            self.assertEqual(colors.themed_fg(25), 25)
+            self.assertEqual(colors.themed_fg(-1), -1)
+        self.assertEqual(colors.themed_fg(colors.magenta), colors.magenta)
         self.assertEqual(colors.themed_fg(colors.white), colors.white)
         self.assertEqual(colors.themed(236), 236)
 
