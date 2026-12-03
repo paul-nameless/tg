@@ -585,7 +585,7 @@ class MsgModel:
         self.tg = tg
         self.msgs: dict[int, dict[int, dict]] = defaultdict(dict)
         self.current_msgs: dict[int, int] = defaultdict(int)
-        self.not_found: set[int] = set()
+        self.not_found: set[tuple[int, int]] = set()
         self.msg_ids: dict[int, list[int]] = defaultdict(list)
         self.lock = RLock()
         self.replies: dict[tuple[int, int], dict[str, Any]] = {}
@@ -620,14 +620,14 @@ class MsgModel:
         return False
 
     def get_message(self, chat_id: int, msg_id: int) -> dict | None:
-        if msg_id in self.not_found:
+        if (chat_id, msg_id) in self.not_found:
             return None
         if msg := self.msgs[chat_id].get(msg_id):
             return msg
         result = self.tg.get_message(chat_id, msg_id)
         result.wait()
         if result.error:
-            self.not_found.add(msg_id)
+            self.not_found.add((chat_id, msg_id))
             return None
         return result.update
 
@@ -635,7 +635,7 @@ class MsgModel:
         key = (chat_id, msg_id)
         if msg := self.msgs[chat_id].get(msg_id) or self.replies.get(key):
             return msg
-        if msg_id in self.not_found or key in self.fetching:
+        if key in self.not_found or key in self.fetching:
             return None
         self.fetching.add(key)
         Thread(target=self._fetch_reply, args=key, daemon=True).start()
@@ -647,7 +647,7 @@ class MsgModel:
             result = self.tg.get_message(chat_id, msg_id)
             result.wait(timeout=SERVER_TIMEOUT)
             if result.error:
-                self.not_found.add(msg_id)
+                self.not_found.add((chat_id, msg_id))
             else:
                 self.replies[(chat_id, msg_id)] = result_update(result)
                 found = True

@@ -191,6 +191,18 @@ class HistoryLoadTest(unittest.TestCase):
         self.assertEqual(model.msgs.reply_message(5, 7), msg(7))
         self.assertEqual(tg.get_message.call_count, 1)
 
+    def test_missing_reply_only_hides_that_chat(self) -> None:
+        tg = MagicMock()
+        tg.get_message.return_value = result(None)
+        tg.get_message.return_value.error = True
+        model = Model(tg)
+        model.msgs._fetch_reply(5, 7)
+        with patch("tg.models.Thread") as thread:
+            self.assertIsNone(model.msgs.reply_message(5, 7))
+            thread.assert_not_called()
+            model.msgs.reply_message(6, 7)
+            thread.assert_called_once()
+
     def test_reply_preview_follows_edits_and_deletes(self) -> None:
         model = Model(MagicMock())
         model.msgs.replies[(5, 7)] = msg(7)
