@@ -18,6 +18,7 @@ import unicodedata
 from datetime import datetime, timezone
 from functools import lru_cache
 from logging.handlers import RotatingFileHandler
+from string import Formatter
 from subprocess import CompletedProcess
 from types import TracebackType
 from typing import Any
@@ -235,7 +236,25 @@ def notify(
         )
         for arg in shlex.split(cmd)
     ]
-    subprocess.Popen(args)
+    try:
+        subprocess.Popen(args)
+    except OSError:
+        log.warning("Notification command failed: %s", cmd, exc_info=True)
+
+
+def fill_title(fmt: str, **fields: Any) -> str:
+    title, strip_next = "", False
+    for literal, field, spec, _ in Formatter().parse(fmt):
+        if strip_next:
+            literal, strip_next = re.sub(r"^\W+", "", literal), False
+        if field is None:
+            title += literal
+        elif value := fields.get(field):
+            title += literal + format(value, spec or "")
+        else:
+            title += re.sub(r"\W+$", "", literal)
+            strip_next = not title
+    return title
 
 
 EMOJI_CLUSTERS: bool = False

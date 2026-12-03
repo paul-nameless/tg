@@ -62,6 +62,35 @@ def update_message_interaction_info(
         controller.render_msgs()
 
 
+@update_handler("updateMessageUnreadReactions")
+def update_message_unread_reactions(
+    controller: Controller, update: dict[str, Any]
+) -> None:
+    chat_id = update["chat_id"]
+    message_id = update["message_id"]
+    reactions = update.get("unread_reactions") or []
+    count = update["unread_reaction_count"]
+
+    current_chat_id = controller.model.current_chat_id
+    if controller.model.chats.update_chat(chat_id, unread_reaction_count=count):
+        controller.refresh_current_chat(current_chat_id, chat_id)
+    controller.notify_for_reactions(chat_id, message_id, reactions)
+
+
+@update_handler("updateChatUnreadReactionCount")
+def update_chat_unread_reaction_count(
+    controller: Controller, update: dict[str, Any]
+) -> None:
+    chat_id = update["chat_id"]
+    count = update["unread_reaction_count"]
+    if not count:
+        controller.forget_reactions(chat_id)
+
+    current_chat_id = controller.model.current_chat_id
+    if controller.model.chats.update_chat(chat_id, unread_reaction_count=count):
+        controller.refresh_current_chat(current_chat_id, chat_id)
+
+
 @update_handler("updateMessageEdited")
 def update_message_edited(controller: Controller, update: dict[str, Any]) -> None:
     chat_id = update["chat_id"]

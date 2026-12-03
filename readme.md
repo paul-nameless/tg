@@ -222,9 +222,12 @@ TODAY_LABEL = "Today"  # e.g. "Hoy", "Сегодня"
 # title of the chat with yourself
 SAVED_MESSAGES = "Saved Messages"
 
-# terminal title, None leaves it alone; {unread} is the number of unread chats
+# terminal title, None leaves it alone. TERMINAL_TITLE_UNREAD is used while
+# something is unread: {unread} is the number of unread chats, {last_event} the
+# newest unread message or reaction to yours ("Bob: hi", "Bob 👍 «msg»"), it goes
+# away once read. An empty field drops with its separator, remove a field to hide it
 TERMINAL_TITLE = "tg"
-TERMINAL_TITLE_UNREAD = "tg • {unread}"
+TERMINAL_TITLE_UNREAD = "tg • {unread} • {last_event:.40}"
 
 # show the chat list next to messages, toggle with z
 CHAT_LIST_IN_MSGS = True
@@ -302,7 +305,7 @@ Press `?` in the chats or msgs pane to see all keys. To add key aliases, set `KE
 - `m`: mute/unmute current chat
 - `p`: pin/unpin current chat
 - `u`: mark read/unread
-- `r`: read current chat
+- `r`: read current chat and the reactions to your msgs in it (opening a chat reads its reactions too)
 - `c`: show list of contacts
 - `dd`: delete chat or remove history
 - `ng`: create new group chat

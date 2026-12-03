@@ -351,6 +351,10 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def read_all_chat_reactions(self, chat_id: int) -> AsyncResult:
+        data = {"@type": "readAllChatReactions", "chat_id": chat_id}
+        return self._send_data(data)
+
     def toggle_chat_is_pinned(self, chat_id: int, is_pinned: bool) -> AsyncResult:
         data = {
             "@type": "toggleChatIsPinned",

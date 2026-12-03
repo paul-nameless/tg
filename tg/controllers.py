@@ -21,6 +21,7 @@ from tg.tdlib import ChatAction, ChatType, Tdlib, get_chat_type, result_update
 from tg.utils import (
     copy_to_clipboard,
     entity_urls,
+    fill_title,
     get_duration,
     get_mime,
     get_video_resolution,
@@ -30,7 +31,7 @@ from tg.utils import (
     notify,
     suspend,
 )
-from tg.views import View, reaction_label
+from tg.views import View, parse_content, reaction_label
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +84,8 @@ def bind(
 
 
 class Controller:
+    last_event: tuple[int, int, bool, str] | None = None
+
     def __init__(self, model: Model, view: View, tg: Tdlib) -> None:
         self.model = model
         self.view = view
@@ -92,6 +95,7 @@ class Controller:
         self.chat_size = 0.5
         self.chat_list_in_msgs = config.CHAT_LIST_IN_MSGS
         model.on_msgs_loaded = self.render_msgs
+        self.seen_reactions: dict[tuple[int, int], list[dict[str, Any]]] = {}
 
     def msgs_chat_size(self) -> float:
         if not self.chat_list_in_msgs:
@@ -860,6 +864,8 @@ class Controller:
             chat = chats[self.model.current_chat]
             if chat.get("is_marked_as_unread"):
                 self.tg.toggle_chat_is_marked_as_unread(chat["id"], False)
+            if chat.get("unread_reaction_count"):
+                self.tg.read_all_chat_reactions(chat["id"])
         rc = self.handle(msg_handler, self.msgs_chat_size())
         if rc == "QUIT":
             return rc
@@ -913,6 +919,9 @@ class Controller:
     @bind(chat_handler, ["r"])
     def read_msgs(self) -> None:
         self.model.view_all_msgs()
+        chat = self.model.chats.chats[self.model.current_chat]
+        if chat.get("unread_reaction_count"):
+            self.tg.read_all_chat_reactions(chat["id"])
         self.render()
 
     @bind(chat_handler, ["m"])
@@ -1044,9 +1053,10 @@ class Controller:
         selected_chat = self.model.current_chat - self.model.chats_top
         title = self.model.chats.title
         unread = self.tg.unread_chat_count
+        event = self.last_event_label()
         self.view.set_title(
-            config.TERMINAL_TITLE_UNREAD.format(unread=unread)
-            if unread
+            fill_title(config.TERMINAL_TITLE_UNREAD, unread=unread, last_event=event)
+            if unread or event
             else config.TERMINAL_TITLE or ""
         )
         if unread:
@@ -1069,25 +1079,70 @@ class Controller:
         chat = self.model.chats.chats[self.model.current_chat]
         self.view.msgs.draw(current_msg_idx, msgs, MSGS_LEFT_SCROLL_THRESHOLD, chat)
 
-    def notify_for_message(self, chat_id: int, msg: MsgProxy) -> None:
-        for chat in self.model.chats.chats:
-            if chat_id == chat["id"]:
-                break
-        else:
-            return
+    def chat_by_id(self, chat_id: int) -> dict[str, Any] | None:
+        return next((c for c in self.model.chats.chats if c["id"] == chat_id), None)
 
-        if self.model.chats.is_muted(chat):
-            return
-
-        if user_id := msg["sender_id"].get("user_id"):
+    def sender_label(self, chat: dict[str, Any], sender: dict[str, Any]) -> str | None:
+        if user_id := sender.get("user_id"):
             if self.model.is_me(user_id):
-                return
-            name = self.model.users.get_user_label(user_id)
-        else:
-            name = chat["title"]
+                return None
+            return self.model.users.get_user_label(user_id)
+        sender_chat = sender.get("chat_id", chat["id"])
+        if sender_chat == chat["id"]:
+            return chat["title"]
+        return self.model.chats.title_of(sender_chat)
+
+    def last_event_label(self) -> str:
+        if not self.last_event:
+            return ""
+        chat_id, msg_id, is_reaction, text = self.last_event
+        chat = self.chat_by_id(chat_id)
+        if chat and is_reaction and chat.get("unread_reaction_count"):
+            return text
+        if chat and not is_reaction and msg_id > chat["last_read_inbox_message_id"]:
+            return text
+        self.last_event = None
+        return ""
+
+    def notify_for_message(self, chat_id: int, msg: MsgProxy) -> None:
+        chat = self.chat_by_id(chat_id)
+        if not chat or self.model.chats.is_muted(chat):
+            return
+        name = self.sender_label(chat, msg["sender_id"])
+        if name is None:
+            return
 
         if text := msg.text_content if msg.is_text else msg.content_type:
+            preview = text.replace("\n", " ")
+            self.last_event = (chat_id, msg["id"], False, f"{name}: {preview}")
             notify(text, title=name)
+
+    def notify_for_reactions(
+        self, chat_id: int, msg_id: int, reactions: list[dict[str, Any]]
+    ) -> None:
+        key = (chat_id, msg_id)
+        seen = self.seen_reactions.pop(key, [])
+        if reactions:
+            self.seen_reactions[key] = reactions
+        new = [reaction for reaction in reactions if reaction not in seen]
+        chat = self.chat_by_id(chat_id)
+        if not new or not chat or self.model.chats.is_muted(chat):
+            return
+        msg = self.model.msgs.get_message(chat_id, msg_id)
+        preview = parse_content(MsgProxy(msg), self.model.users)[:60] if msg else ""
+        quote = f" «{preview}»" if preview else ""
+        for reaction in new:
+            name = self.sender_label(chat, reaction.get("sender_id") or {})
+            if name is None:
+                continue
+            emoji = reaction_label(reaction.get("type") or {})
+            self.last_event = (chat_id, msg_id, True, f"{name} {emoji}{quote}")
+            notify(f"reacted {emoji}{quote}", title=name)
+        self.render_chats()
+
+    def forget_reactions(self, chat_id: int) -> None:
+        for key in [key for key in self.seen_reactions if key[0] == chat_id]:
+            del self.seen_reactions[key]
 
     def refresh_current_chat(self, current_chat_id: int | None, chat_id: int) -> None:
         if current_chat_id is None:

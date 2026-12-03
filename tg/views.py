@@ -106,6 +106,7 @@ QUOTE_COLOR_SHIFT = 16
 EDITED_GLYPH = "✎"
 KIND_LABELS = {"recording": "video note", "animation": "GIF"}
 PREVIEW_ROWS = 2
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 REACTION_LABELS = {"reactionTypeCustomEmoji": "◆", "reactionTypePaid": "⭐"}
 PREVIEW_TITLE = 80
 PREVIEW_DESCRIPTION = 160
@@ -305,7 +306,8 @@ class View:
         if not config.TERMINAL_TITLE or title == self.title:
             return
         self.title = title
-        os.write(sys.stdout.fileno(), f"\x1b]2;{title}\x07".encode())
+        safe = CONTROL_RE.sub(" ", title)
+        os.write(sys.stdout.fileno(), f"\x1b]2;{safe}\x07".encode())
 
     @staticmethod
     def draw_stamps() -> None:
@@ -723,6 +725,9 @@ class ChatView:
 
         if self.model.chats.is_muted(chat):
             flags.append("muted")
+
+        if chat.get("unread_reaction_count"):
+            flags.append("reactions")
 
         flags.extend(counter or [])
 

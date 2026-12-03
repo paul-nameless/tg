@@ -116,7 +116,7 @@ DATE_FORMAT = "%d.%m.%Y"
 TODAY_LABEL = "Today"
 SAVED_MESSAGES = "Saved Messages"
 TERMINAL_TITLE: str | None = "tg"
-TERMINAL_TITLE_UNREAD = "tg • {unread}"
+TERMINAL_TITLE_UNREAD = "tg • {unread} • {last_event:.40}"
 
 CLI_SEND = False
 CLI_SEND_ALLOWLIST: list[int | str] = []
