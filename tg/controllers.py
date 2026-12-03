@@ -94,7 +94,9 @@ class Controller:
         model.on_msgs_loaded = self.render_msgs
 
     def msgs_chat_size(self) -> float:
-        return config.CHAT_LIST_WIDTH / 100 if self.chat_list_in_msgs else 0
+        if not self.chat_list_in_msgs:
+            return 0
+        return min(max(config.CHAT_LIST_WIDTH, 0), 80) / 100
 
     @bind(msg_handler, ["z"])
     def toggle_chat_list(self) -> None:
