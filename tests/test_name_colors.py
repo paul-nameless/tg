@@ -29,10 +29,13 @@ class NameColorTest(unittest.TestCase):
 
 
 class ChatTypeColorTest(unittest.TestCase):
-    def color(self, chat_type: dict[str, Any], me: bool = False) -> int:
+    def color(
+        self, chat_type: dict[str, Any], me: bool = False, bot: bool = False
+    ) -> int:
         view = ChatView.__new__(ChatView)
         view.model = model("Paul")
         view.model.is_me.return_value = me
+        view.model.users.is_bot.return_value = bot
         chat = {"id": 1, "type": chat_type, "is_marked_as_unread": False}
         chat["unread_count"] = 0
         with patch("tg.views.selected_color", lambda color, _: color):
@@ -53,6 +56,11 @@ class ChatTypeColorTest(unittest.TestCase):
             self.assertEqual(self.color({"@type": "chatTypeSecret"}), 124)
             self.assertEqual(self.color(private), 25)
             self.assertEqual(self.color(private, me=True), 28)
+
+    def test_bot_color(self) -> None:
+        private = {"@type": "chatTypePrivate"}
+        with patch.object(config, "CHAT_TYPE_COLORS", {"bot": 30}):
+            self.assertEqual(self.color(private, bot=True), 30)
 
     def test_no_type_colors_by_default(self) -> None:
         with (
