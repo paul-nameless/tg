@@ -865,9 +865,12 @@ class UserModel:
         return None, None
 
     def set_status(self, user_id: int, status: dict[str, Any]) -> None:
-        if user_id not in self.users:
-            self.get_user(user_id)
-        self.users[user_id]["status"] = status
+        if user := self.users.get(user_id):
+            user["status"] = status
+
+    def update_user(self, user: dict[str, Any]) -> None:
+        self.users.setdefault(user["id"], {}).update(user)
+        self.not_found.discard(user["id"])
 
     def get_status(self, user_id: int) -> str:
         if user_id not in self.users:

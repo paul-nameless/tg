@@ -675,6 +675,8 @@ class ChatView:
         return flags
 
     def _online_label(self, chat: dict[str, Any]) -> str:
+        if get_chat_type(chat) != ChatType.chatTypePrivate:
+            return ""
         if self.model.is_me(chat["id"]) or not self.model.users.is_online(chat["id"]):
             return ""
         mark = config.CHAT_FLAGS.get("online", CHAT_FLAG_GLYPHS["online"])

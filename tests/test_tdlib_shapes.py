@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 from tg.models import Model
 from tg.update_handlers import handlers
+from tg.views import ChatView
 
 BOB = 5
 CHAT = -100
@@ -83,6 +84,39 @@ class InfoTest(unittest.TestCase):
         self.assertEqual(info["Group"], "42 members")
         self.assertEqual(info["Share link"], "https://t.me/+abc")
         self.assertEqual(m.get_channel_info(chat)["Group"], "42 subscribers")
+
+
+class UserCacheTest(unittest.TestCase):
+    def test_update_user_merges_and_clears_not_found(self) -> None:
+        m = model(user("Bob"))
+        m.users.users[BOB] = {"full_info": {"bio": "x"}}
+        m.users.not_found.add(BOB)
+        m.users.update_user(user("Robert"))
+        self.assertEqual(m.users.get_user(BOB)["first_name"], "Robert")
+        self.assertEqual(m.users.users[BOB]["full_info"], {"bio": "x"})
+
+    def test_status_of_unknown_user_does_not_fetch(self) -> None:
+        m = model(user("Bob"))
+        tg = MagicMock()
+        m.users.tg = tg
+        m.users.set_status(BOB, {"@type": "userStatusOnline"})
+        tg.get_user.assert_not_called()
+        self.assertNotIn(BOB, m.users.users)
+
+    def test_status_of_known_user_is_stored(self) -> None:
+        m = model(user("Bob"))
+        m.users.update_user(user("Bob"))
+        online = {"@type": "userStatusOnline", "expires": 1}
+        m.users.set_status(BOB, online)
+        self.assertEqual(m.users.users[BOB]["status"], online)
+
+    def test_online_mark_only_for_private_chats(self) -> None:
+        view = ChatView.__new__(ChatView)
+        view.model = MagicMock()
+        view.model.is_me.return_value = False
+        group = {"id": CHAT, "type": {"@type": "chatTypeSupergroup"}}
+        self.assertEqual(view._online_label(group), "")
+        view.model.users.is_online.assert_not_called()
 
 
 if __name__ == "__main__":

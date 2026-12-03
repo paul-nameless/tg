@@ -287,6 +287,13 @@ def update_connection_state(controller: Controller, update: dict[str, Any]) -> N
     controller.render_chats()
 
 
+@update_handler("updateUser")
+def update_user(controller: Controller, update: dict[str, Any]) -> None:
+    user = update["user"]
+    controller.model.users.update_user(user)
+    controller.render_chat(user["id"])
+
+
 @update_handler("updateUserStatus")
 def update_user_status(controller: Controller, update: dict[str, Any]) -> None:
     controller.model.users.set_status(update["user_id"], update["status"])
