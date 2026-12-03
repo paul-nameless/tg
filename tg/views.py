@@ -528,7 +528,10 @@ class ChatView:
 
     def _title_attr(self, chat: dict[str, Any], title: str, is_selected: bool) -> int:
         mine = self.model.is_me(chat["id"])
-        attr = selected_color(name_color(self.model, title, mine), is_selected)
+        color = config.CHAT_TYPE_COLORS.get(chat_kind(chat))
+        if color is None or (mine and config.MY_COLOR is not None):
+            color = name_color(self.model, title, mine)
+        attr = selected_color(color, is_selected)
         return attr | bold if self._is_unread(chat) else attr
 
     def _sender_attr(self, sender: str, is_selected: bool) -> int:
@@ -1116,6 +1119,13 @@ def format_text(text: str, entities: list[dict[str, Any]]) -> list[Line]:
         elif char != "\r":
             _append_span(lines[-1], char, style)
     return lines
+
+
+def chat_kind(chat: dict[str, Any]) -> str:
+    chat_type = get_chat_type(chat)
+    if chat_type and is_group(chat_type):
+        return "group"
+    return chat_type.value if chat_type else ""
 
 
 def name_color(model: Model, name: str, mine: bool = False) -> int:

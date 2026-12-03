@@ -1,9 +1,10 @@
 import unittest
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from tg import config
 from tg.utils import get_color_by_str
-from tg.views import name_color
+from tg.views import ChatView, name_color
 
 
 def model(my_name: str) -> MagicMock:
@@ -15,7 +16,8 @@ def model(my_name: str) -> MagicMock:
 class NameColorTest(unittest.TestCase):
     def test_default_colors_by_name(self) -> None:
         m = model("Paul")
-        self.assertEqual(name_color(m, "Paul"), get_color_by_str("Paul"))
+        with patch.object(config, "MY_COLOR", None):
+            self.assertEqual(name_color(m, "Paul"), get_color_by_str("Paul"))
         m.is_my_name.assert_not_called()
 
     def test_my_color_for_me_only(self) -> None:
@@ -24,6 +26,41 @@ class NameColorTest(unittest.TestCase):
             self.assertEqual(name_color(m, "Paul"), 28)
             self.assertEqual(name_color(m, "You", mine=True), 28)
             self.assertEqual(name_color(m, "Bob"), get_color_by_str("Bob"))
+
+
+class ChatTypeColorTest(unittest.TestCase):
+    def color(self, chat_type: dict[str, Any], me: bool = False) -> int:
+        view = ChatView.__new__(ChatView)
+        view.model = model("Paul")
+        view.model.is_me.return_value = me
+        chat = {"id": 1, "type": chat_type, "is_marked_as_unread": False}
+        chat["unread_count"] = 0
+        with patch("tg.views.selected_color", lambda color, _: color):
+            return view._title_attr(chat, "Title", False)
+
+    def test_colors_by_chat_type(self) -> None:
+        colors = {"group": 90, "channel": 130, "secret": 124, "private": 25}
+        supergroup = {"@type": "chatTypeSupergroup", "is_channel": False}
+        channel = {"@type": "chatTypeSupergroup", "is_channel": True}
+        private = {"@type": "chatTypePrivate"}
+        with (
+            patch.object(config, "CHAT_TYPE_COLORS", colors),
+            patch.object(config, "MY_COLOR", 28),
+        ):
+            self.assertEqual(self.color({"@type": "chatTypeBasicGroup"}), 90)
+            self.assertEqual(self.color(supergroup), 90)
+            self.assertEqual(self.color(channel), 130)
+            self.assertEqual(self.color({"@type": "chatTypeSecret"}), 124)
+            self.assertEqual(self.color(private), 25)
+            self.assertEqual(self.color(private, me=True), 28)
+
+    def test_no_type_colors_by_default(self) -> None:
+        with (
+            patch.object(config, "CHAT_TYPE_COLORS", {}),
+            patch.object(config, "MY_COLOR", None),
+        ):
+            group = self.color({"@type": "chatTypeBasicGroup"})
+        self.assertEqual(group, get_color_by_str("Title"))
 
 
 if __name__ == "__main__":

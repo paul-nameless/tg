@@ -210,6 +210,11 @@ USERS_COLORS = tuple(range(2, 16))
 # color for your own name and Saved Messages, None colors it like others
 MY_COLOR = None
 
+# chat list title colors by chat type: "group", "channel", "secret", "private";
+# types left out use the name colors above
+# CHAT_TYPE_COLORS = {"group": 90, "channel": 130, "secret": 124}
+CHAT_TYPE_COLORS = {}
+
 # cleanup cache
 # Values: N days, None (never)
 KEEP_MEDIA = 7

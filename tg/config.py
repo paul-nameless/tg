@@ -90,6 +90,7 @@ URL_VIEW = "urlview"
 
 USERS_COLORS = tuple(range(2, 16))
 MY_COLOR: int | None = None
+CHAT_TYPE_COLORS: dict[str, int] = {}
 
 KEEP_MEDIA = 7
 
