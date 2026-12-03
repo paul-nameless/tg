@@ -77,6 +77,7 @@ else:
     COPY_CMD = "pbcopy"
 
 CHAT_FLAGS: dict[str, str] = {}
+MSG_KIND_GLYPHS: dict[str, str] = {}
 
 MSG_FLAGS: dict[str, str] = {}
 
