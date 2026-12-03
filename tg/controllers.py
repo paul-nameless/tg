@@ -1082,17 +1082,25 @@ class Controller:
         if text := msg.text_content if msg.is_text else msg.content_type:
             notify(text, title=name)
 
-    def refresh_current_chat(self, current_chat_id: int | None) -> None:
+    def refresh_current_chat(self, current_chat_id: int | None, chat_id: int) -> None:
         if current_chat_id is None:
             return
-        # TODO: we can create <index> for chats, it's faster than sqlite anyway
-        # though need to make sure that creatinng index is atomic operation
-        # requires locks for read, until index and chats will be the same
         for i, chat in enumerate(self.model.chats.chats):
             if chat["id"] == current_chat_id:
                 self.model.current_chat = i
                 break
-        self.render()
+        self.render_chats()
+        self.render_msgs_of(chat_id)
+
+    def render_chat(self, chat_id: int) -> None:
+        page_size = self.view.chats.page_size()
+        if self.model.is_chat_visible(chat_id, page_size, MSGS_LEFT_SCROLL_THRESHOLD):
+            self.render_chats()
+        self.render_msgs_of(chat_id)
+
+    def render_msgs_of(self, chat_id: int | None) -> None:
+        if chat_id is not None and chat_id == self.model.current_chat_id:
+            self.render_msgs()
 
 
 def insert_replied_msg(msg: MsgProxy) -> str:

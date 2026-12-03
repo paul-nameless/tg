@@ -100,7 +100,7 @@ def update_chat_position(controller: Controller, update: dict[str, Any]) -> None
         return  # archive / folder positions don't affect the main list
     info = {"order": position["order"], "is_pinned": position.get("is_pinned", False)}
     if controller.model.chats.update_chat(chat_id, **info):
-        controller.refresh_current_chat(current_chat_id)
+        controller.refresh_current_chat(current_chat_id, chat_id)
 
 
 @update_handler("updateChatTitle")
@@ -110,7 +110,7 @@ def update_chat_title(controller: Controller, update: dict[str, Any]) -> None:
 
     current_chat_id = controller.model.current_chat_id
     if controller.model.chats.update_chat(chat_id, title=title):
-        controller.refresh_current_chat(current_chat_id)
+        controller.refresh_current_chat(current_chat_id, chat_id)
 
 
 @update_handler("updateUnreadChatCount")
@@ -130,7 +130,7 @@ def update_chat_is_marked_as_unread(
     if controller.model.chats.update_chat(
         chat_id, is_marked_as_unread=is_marked_as_unread
     ):
-        controller.refresh_current_chat(current_chat_id)
+        controller.refresh_current_chat(current_chat_id, chat_id)
 
 
 @update_handler("updateNewChat")
@@ -148,7 +148,7 @@ def update_chat_read_outbox(controller: Controller, update: dict[str, Any]) -> N
     if controller.model.chats.update_chat(
         chat_id, last_read_outbox_message_id=last_read_outbox_message_id
     ):
-        controller.refresh_current_chat(current_chat_id)
+        controller.refresh_current_chat(current_chat_id, chat_id)
 
 
 @update_handler("updateChatReadInbox")
@@ -163,7 +163,7 @@ def update_chat_read_inbox(controller: Controller, update: dict[str, Any]) -> No
         last_read_inbox_message_id=last_read_inbox_message_id,
         unread_count=unread_count,
     ):
-        controller.refresh_current_chat(current_chat_id)
+        controller.refresh_current_chat(current_chat_id, chat_id)
 
 
 @update_handler("updateChatDraftMessage")
@@ -175,7 +175,7 @@ def update_chat_draft_message(controller: Controller, update: dict[str, Any]) ->
 
     current_chat_id = controller.model.current_chat_id
     if controller.model.chats.update_chat(chat_id, order=order):
-        controller.refresh_current_chat(current_chat_id)
+        controller.refresh_current_chat(current_chat_id, chat_id)
 
 
 @update_handler("updateChatLastMessage")
@@ -194,7 +194,7 @@ def update_chat_last_message(controller: Controller, update: dict[str, Any]) -> 
 
     current_chat_id = controller.model.current_chat_id
     if controller.model.chats.update_chat(chat_id, **info):
-        controller.refresh_current_chat(current_chat_id)
+        controller.refresh_current_chat(current_chat_id, chat_id)
 
 
 @update_handler("updateScopeNotificationSettings")
@@ -216,7 +216,7 @@ def update_chat_notification_settings(
     if controller.model.chats.update_chat(
         chat_id, notification_settings=notification_settings
     ):
-        controller.render()
+        controller.render_chat(chat_id)
 
 
 @update_handler("updateMessageSendSucceeded")
@@ -246,7 +246,7 @@ def update_file(controller: Controller, update: dict[str, Any]) -> None:
         return
     proxy = MsgProxy(msg)
     proxy.local = local
-    controller.render_msgs()
+    controller.render_msgs_of(chat_id)
     if proxy.is_downloaded:
         controller.model.downloads.pop(file_id)
 
@@ -258,7 +258,7 @@ def update_message_content_opened(
     chat_id = update["chat_id"]
     message_id = update["message_id"]
     controller.model.msgs.update_msg_content_opened(chat_id, message_id)
-    controller.render_msgs()
+    controller.render_msgs_of(chat_id)
 
 
 @update_handler("updateDeleteMessages")
@@ -269,7 +269,7 @@ def update_delete_messages(controller: Controller, update: dict[str, Any]) -> No
     chat_id = update["chat_id"]
     msg_ids = update["message_ids"]
     controller.model.msgs.remove_messages(chat_id, msg_ids)
-    controller.render_msgs()
+    controller.render_msgs_of(chat_id)
 
 
 @update_handler("updateConnectionState")
@@ -290,21 +290,28 @@ def update_connection_state(controller: Controller, update: dict[str, Any]) -> N
 @update_handler("updateUserStatus")
 def update_user_status(controller: Controller, update: dict[str, Any]) -> None:
     controller.model.users.set_status(update["user_id"], update["status"])
-    controller.render()
+    controller.render_chat(update["user_id"])
 
 
 @update_handler("updateBasicGroup")
 def update_basic_group(controller: Controller, update: dict[str, Any]) -> None:
     basic_group = update["basic_group"]
     controller.model.users.groups[basic_group["id"]] = basic_group
-    controller.render_msgs()
+    render_if_current_group(controller, "basic_group_id", basic_group["id"])
 
 
 @update_handler("updateSupergroup")
 def update_supergroup(controller: Controller, update: dict[str, Any]) -> None:
     supergroup = update["supergroup"]
     controller.model.users.supergroups[supergroup["id"]] = supergroup
-    controller.render_msgs()
+    render_if_current_group(controller, "supergroup_id", supergroup["id"])
+
+
+def render_if_current_group(controller: Controller, key: str, group_id: int) -> None:
+    chats = controller.model.chats.chats
+    index = controller.model.current_chat
+    if index < len(chats) and chats[index]["type"].get(key) == group_id:
+        controller.render_msgs()
 
 
 @update_handler("updateChatAction")
@@ -314,4 +321,4 @@ def update_user_chat_action(controller: Controller, update: dict[str, Any]) -> N
         controller.model.users.actions.pop(chat_id, None)
     else:
         controller.model.users.actions[chat_id] = update
-    controller.render()
+    controller.render_chat(chat_id)

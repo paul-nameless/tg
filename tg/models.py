@@ -33,6 +33,10 @@ SERVER_TIMEOUT = 30
 RETRY_DELAY = 5
 
 
+def chats_offset(current_position: int, page_size: int, threshold: int) -> int:
+    return max(threshold - (page_size - current_position), 0)
+
+
 class Model:
     def __init__(self, tg: Tdlib) -> None:
         self.tg = tg
@@ -217,10 +221,13 @@ class Model:
         page_size: int = 10,
         msgs_left_scroll_threshold: int = 10,
     ) -> list[dict[str, Any]]:
-        chats_left = page_size - current_position
-        offset = max(msgs_left_scroll_threshold - chats_left, 0)
-        limit = offset + page_size
-        return self.chats.fetch_chats(offset=offset, limit=limit)
+        offset = chats_offset(current_position, page_size, msgs_left_scroll_threshold)
+        return self.chats.fetch_chats(offset=offset, limit=offset + page_size)
+
+    def is_chat_visible(self, chat_id: int, page_size: int, threshold: int) -> bool:
+        offset = chats_offset(self.current_chat, page_size, threshold)
+        shown = self.chats.chats[offset : offset + page_size]
+        return any(chat["id"] == chat_id for chat in shown)
 
     def send_message(self, text: str) -> bool:
         chat_id = self.chats.id_by_index(self.current_chat)
