@@ -207,6 +207,9 @@ USERS_COLORS = tuple(range(2, 16))
 # to make one color for all users
 # USERS_COLORS = (4,)
 
+# color for your own name and Saved Messages, None colors it like others
+MY_COLOR = None
+
 # cleanup cache
 # Values: N days, None (never)
 KEEP_MEDIA = 7

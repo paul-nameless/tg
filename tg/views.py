@@ -102,6 +102,7 @@ ENTITY_STYLES = {
 MSG_INDENT = 3
 QUOTE_COLOR_SHIFT = 16
 EDITED_GLYPH = "✎"
+YOU = "You"
 CHAT_FLAG_GLYPHS = {
     "online": "●",
     "pinned": "⚲",
@@ -526,11 +527,13 @@ class ChatView:
         self._refresh()
 
     def _title_attr(self, chat: dict[str, Any], title: str, is_selected: bool) -> int:
-        attr = selected_color(get_color_by_str(title), is_selected)
+        mine = self.model.is_me(chat["id"])
+        attr = selected_color(name_color(self.model, title, mine), is_selected)
         return attr | bold if self._is_unread(chat) else attr
 
     def _sender_attr(self, sender: str, is_selected: bool) -> int:
-        return selected_color(get_color_by_str(sender), is_selected)
+        color = name_color(self.model, sender, mine=sender == YOU)
+        return selected_color(color, is_selected)
 
     def _preview_attr(self, is_selected: bool) -> int:
         return self._msg_color(is_selected) | dim
@@ -612,7 +615,7 @@ class ChatView:
             chat_type = get_chat_type(chat)
             if chat_type and is_group(chat_type):
                 if self.model.is_me(user):
-                    return "You", last_msg
+                    return YOU, last_msg
                 return self.model.users.get_user_label(user), last_msg
 
         return None, last_msg
@@ -850,7 +853,7 @@ class MsgView:
         if not content:
             return []
         sender = self.model.users.get_user_label(reply_msg.sender_id)
-        color = QUOTE | (get_color_by_str(sender) << QUOTE_COLOR_SHIFT)
+        color = QUOTE | (name_color(self.model, sender) << QUOTE_COLOR_SHIFT)
         row_width = max(width - 1, 4)
         if string_len_dwc(content) > row_width:
             content = truncate_to_len(content, row_width - 1) + "…"
@@ -1015,14 +1018,13 @@ class MsgView:
 
         return f"{title}: {status}".center(self.w)[: self.w]
 
-    @staticmethod
-    def _style_attr(style: int, user: str, is_selected: bool) -> int:
+    def _style_attr(self, style: int, user: str, is_selected: bool) -> int:
         if style & QUOTE:
             color = style >> QUOTE_COLOR_SHIFT
         elif style & TIME:
             color = cyan
         elif style & (NAME | GUTTER):
-            color = get_color_by_str(user)
+            color = name_color(self.model, user)
         elif style & HEART:
             color = red
         elif style & FLAGS:
@@ -1114,6 +1116,12 @@ def format_text(text: str, entities: list[dict[str, Any]]) -> list[Line]:
         elif char != "\r":
             _append_span(lines[-1], char, style)
     return lines
+
+
+def name_color(model: Model, name: str, mine: bool = False) -> int:
+    if config.MY_COLOR is not None and (mine or model.is_my_name(name)):
+        return config.MY_COLOR
+    return get_color_by_str(name)
 
 
 def get_last_msg(chat: dict[str, Any], users: UserModel) -> tuple[int | None, str]:

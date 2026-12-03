@@ -89,6 +89,7 @@ ICON_PATH = os.path.join(os.path.dirname(__file__), "resources", "tg.png")
 URL_VIEW = "urlview"
 
 USERS_COLORS = tuple(range(2, 16))
+MY_COLOR: int | None = None
 
 KEEP_MEDIA = 7
 
