@@ -233,7 +233,7 @@ TERMINAL_TITLE_UNREAD = "tg • {unread}"
 CHAT_LIST_IN_MSGS = True
 
 # chat list width next to messages, in percent of the screen
-CHAT_LIST_WIDTH = 20
+CHAT_LIST_WIDTH = 25
 
 # lines per chat in the chat list: 2 puts the preview under the title, 1 is compact
 CHAT_ROWS = 2
