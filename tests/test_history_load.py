@@ -66,8 +66,10 @@ class HistoryLoadTest(unittest.TestCase):
         history = FakeHistory(local=[30], server=[])
         model, _loaded = model_with(history)
         model.loading.add(5)
-        model.fetch_msgs(current_position=0, page_size=10)
+        with patch("tg.models.Thread") as thread:
+            model.fetch_msgs(current_position=0, page_size=10)
         self.assertEqual(history.calls, [])
+        thread.assert_not_called()
 
     def test_skip_server_when_cursor_moved_on(self) -> None:
         history = FakeHistory(local=[], server=[3, 2, 1])

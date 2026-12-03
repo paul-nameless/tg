@@ -104,7 +104,8 @@ class Model:
                 self.local_end[chat_id] = known
         short = offset + limit > len(self.msgs.msg_ids[chat_id])
         waiting = time.monotonic() < self.retry_at.get(chat_id, 0)
-        if short and chat_id not in self.history_end and not waiting:
+        idle = chat_id not in self.loading and chat_id not in self.history_end
+        if short and idle and not waiting:
             self.loading.add(chat_id)
             Thread(
                 target=self._load_from_server,

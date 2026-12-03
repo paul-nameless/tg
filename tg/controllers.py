@@ -1085,12 +1085,16 @@ class Controller:
     def refresh_current_chat(self, current_chat_id: int | None, chat_id: int) -> None:
         if current_chat_id is None:
             return
+        index = self.model.current_chat
         for i, chat in enumerate(self.model.chats.chats):
             if chat["id"] == current_chat_id:
                 self.model.current_chat = i
                 break
         self.render_chats()
-        self.render_msgs_of(chat_id)
+        moved = index != self.model.current_chat
+        gone = self.model.current_chat_id != current_chat_id
+        if moved or gone or chat_id == current_chat_id:
+            self.render_msgs()
 
     def render_chat(self, chat_id: int) -> None:
         page_size = self.view.chats.page_size()

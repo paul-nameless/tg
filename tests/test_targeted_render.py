@@ -82,3 +82,21 @@ class TargetedRenderTest(unittest.TestCase):
         msgs.assert_not_called()
         ctrl.refresh_current_chat(OPEN, OPEN)
         msgs.assert_called_once()
+
+    def test_removed_open_chat_redraws_messages(self) -> None:
+        ctrl = controller()
+        msgs = MagicMock()
+        ctrl.render_msgs = msgs
+        ctrl.model.chats.chats = ctrl.model.chats.chats[1:]
+        ctrl.refresh_current_chat(OPEN, OPEN + 1000)
+        msgs.assert_called_once()
+
+    def test_moved_open_chat_redraws_messages(self) -> None:
+        ctrl = controller()
+        msgs = MagicMock()
+        ctrl.render_msgs = msgs
+        chats = ctrl.model.chats.chats
+        ctrl.model.chats.chats = [chats[1], chats[0], *chats[2:]]
+        ctrl.refresh_current_chat(OPEN, SHOWN)
+        self.assertEqual(ctrl.model.current_chat, 1)
+        msgs.assert_called_once()

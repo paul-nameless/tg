@@ -322,10 +322,6 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(len(lines), len(set(lines)))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CollectOnceTest(unittest.TestCase):
     def test_each_message_laid_out_once(self) -> None:
         view = MsgView.__new__(MsgView)
@@ -349,3 +345,7 @@ class CollectOnceTest(unittest.TestCase):
         items = view._collect_msgs_to_draw(20, msgs, 0)
         self.assertTrue(any(selected for _, selected, _, _ in items))
         self.assertEqual(len(calls), len(set(calls)))
+
+
+if __name__ == "__main__":
+    unittest.main()
