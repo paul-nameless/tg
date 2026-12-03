@@ -96,7 +96,11 @@ class Controller:
     def msgs_chat_size(self) -> float:
         if not self.chat_list_in_msgs:
             return 0
-        return min(max(config.CHAT_LIST_WIDTH, 0), 80) / 100
+        width = config.CHAT_LIST_WIDTH
+        if not isinstance(width, (int, float)):
+            log.warning("CHAT_LIST_WIDTH must be a number, got %r", width)
+            width = 25
+        return min(max(width, 0), 80) / 100
 
     @bind(msg_handler, ["z"])
     def toggle_chat_list(self) -> None:
