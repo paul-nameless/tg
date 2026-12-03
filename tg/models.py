@@ -5,7 +5,7 @@ import sys
 import time
 from collections import defaultdict, namedtuple
 from collections.abc import Callable
-from threading import RLock, Thread
+from threading import RLock, Thread, Timer
 from typing import Any, ClassVar
 
 from tg import config
@@ -127,6 +127,9 @@ class Model:
         except Exception:
             log.exception("Loading messages of chat %s failed", chat_id)
             self.retry_at[chat_id] = time.monotonic() + RETRY_DELAY
+            retry = Timer(RETRY_DELAY, self.on_msgs_loaded)
+            retry.daemon = True
+            retry.start()
         finally:
             self.loading.discard(chat_id)
         if added:

@@ -156,6 +156,20 @@ class HistoryLoadTest(unittest.TestCase):
             model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
         thread.assert_not_called()
 
+    def test_failed_load_redraws_after_retry_delay(self) -> None:
+        tg = MagicMock()
+        tg.get_chat_history.return_value = result(None, timeout=True)
+        model = Model(tg)
+        model.chats.id_by_index = MagicMock(return_value=5)
+        with (
+            patch.object(models, "SERVER_LOAD_DELAY", 0),
+            patch("tg.models.Timer") as timer,
+        ):
+            model._load_from_server(5, 0, 10)
+        timer.assert_called_once()
+        self.assertEqual(timer.call_args.args[0], models.RETRY_DELAY)
+        timer.return_value.start.assert_called_once()
+
     def test_timeout_is_not_end_of_history(self) -> None:
         tg = MagicMock()
         tg.get_chat_history.return_value = result(None, timeout=True)
