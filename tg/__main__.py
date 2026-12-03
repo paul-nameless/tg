@@ -7,14 +7,18 @@ import threading
 from curses import window
 from functools import partial
 from types import FrameType
+from typing import TYPE_CHECKING
 
 from tg import colors, config
 from tg.tdlib import Tdlib, quiet_tdlib
 
+if TYPE_CHECKING:
+    from tg.utils import TitleCmd
+
 log = logging.getLogger(__name__)
 
 
-def run(tg: Tdlib, stdscr: window) -> None:
+def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
     from tg import update_handlers, utils
     from tg.controllers import Controller
     from tg.models import Model
@@ -31,7 +35,7 @@ def run(tg: Tdlib, stdscr: window) -> None:
     status_view = StatusView(stdscr)
     msg_view = MsgView(stdscr, model)
     chat_view = ChatView(stdscr, model)
-    view = View(stdscr, chat_view, msg_view, status_view)
+    view = View(stdscr, chat_view, msg_view, status_view, title_cmd)
     controller = Controller(model, view, tg)
 
     # hanlde resize of terminal correctly
@@ -94,14 +98,19 @@ def run_tui() -> None:
     utils.EMOJI_CLUSTERS, light = utils.probe_terminal()
     colors.LIGHT = bool(light)
 
-    if config.TERMINAL_TITLE:
+    title_cmd = None
+    if config.TERMINAL_TITLE and config.TERMINAL_TITLE_CMD:
+        title_cmd = utils.TitleCmd(config.TERMINAL_TITLE_CMD)
+    elif config.TERMINAL_TITLE:
         sys.stdout.write("\x1b[22;0t")
         sys.stdout.flush()
     try:
-        wrapper(partial(run, tg))
+        wrapper(partial(run, tg, title_cmd))
     finally:
         utils.mouse(False)
-        if config.TERMINAL_TITLE:
+        if title_cmd:
+            title_cmd.close()
+        elif config.TERMINAL_TITLE:
             sys.stdout.write("\x1b[23;0t")
             sys.stdout.flush()
 

@@ -257,6 +257,9 @@ HOOKS = [
 # away once read. An empty field drops with its separator, remove a field to hide it
 TERMINAL_TITLE = "tg"
 TERMINAL_TITLE_UNREAD = "tg • {unread} • {last_event:.40}"
+# run a shell command with the title instead of setting the terminal's: the
+# title is "$1", empty when tg quits
+# TERMINAL_TITLE_CMD = 'tmux rename-window -t "$TMUX_PANE" "${1:-tg}"'
 
 # show the chat list next to messages, toggle with z
 CHAT_LIST_IN_MSGS = True
@@ -342,10 +345,10 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
 - `/`: search in chats
 - `f`: find a loaded chat by name in `fzf` and go to it (also works in msgs)
 - `?`: show help
+- `;`: pick a command in fzf and run it
 
 ## Msgs:
 
-- `;`: pick a command in fzf and run it
 - `j,k`: move up/down
 - `J,K`: move 10 msgs up/down
 - `G`: move to the last msg (at the bottom)
@@ -382,10 +385,10 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
 - `u`: show user info (username, bio, phone, etc.)
 - `c`: show chat info (e.g. secret chat encryption key, chat id, state, etc.)
 - `?`: show help
+- `;`: pick a command in fzf and run it
 - `!`: open msg with custom cmd
 
 ## Publish
-- `;`: pick a command in fzf and run it
 
 Run task to automatically increase version and release (https://taskfile.dev):
 

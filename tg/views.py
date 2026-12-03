@@ -276,12 +276,15 @@ def draw_stamps() -> None:
 
 
 class View:
+    title_cmd: utils.TitleCmd | None = None
+
     def __init__(
         self,
         stdscr: window,
         chat_view: "ChatView",
         msg_view: "MsgView",
         status_view: "StatusView",
+        title_cmd: utils.TitleCmd | None = None,
     ) -> None:
         curses.noecho()
         curses.cbreak()
@@ -302,12 +305,16 @@ class View:
         self.max_read = 2048
         self.resize_handler = self.resize
         self.title = ""
+        self.title_cmd = title_cmd
 
     def set_title(self, title: str) -> None:
         if not config.TERMINAL_TITLE or title == self.title:
             return
         self.title = title
         safe = CONTROL_RE.sub(" ", title)
+        if self.title_cmd:
+            self.title_cmd.set(safe)
+            return
         os.write(sys.stdout.fileno(), f"\x1b]2;{safe}\x07".encode())
 
     @staticmethod

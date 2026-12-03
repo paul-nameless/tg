@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import termios
+import threading
 import unicodedata
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -26,6 +27,54 @@ from typing import Any
 from tg import config
 
 log = logging.getLogger(__name__)
+
+
+class TitleCmd:
+    def __init__(self, cmd: str) -> None:
+        self.cmd = cmd
+        self.pending: str | None = None
+        self.closed = False
+        self.cond = threading.Condition()
+        self.running = threading.Lock()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def set(self, title: str) -> None:
+        with self.cond:
+            self.pending = title
+            self.cond.notify()
+
+    def close(self) -> None:
+        with self.cond:
+            self.closed = True
+            self.pending = None
+        with self.running:
+            self._run("")
+
+    def _loop(self) -> None:
+        while True:
+            with self.cond:
+                while self.pending is None:
+                    self.cond.wait()
+                title, self.pending = self.pending, None
+            with self.running:
+                if not self.closed:
+                    self._run(title)
+
+    def _run(self, title: str) -> None:
+        try:
+            subprocess.run(
+                ["/bin/sh", "-c", self.cmd, "tg", title],
+                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            log.exception("TERMINAL_TITLE_CMD failed")
+
+
 units = {"B": 1, "KB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12}
 
 # RTL characters: Right-to-Left (R), Arabic Letter (AL), Arabic Number (AN)
