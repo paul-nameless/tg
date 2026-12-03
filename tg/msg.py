@@ -19,6 +19,22 @@ class MsgProxy:
         "messageSticker": ("sticker", "thumbnail", "photo"),
         "messagePoll": (),
         "messageAnimation": ("animation", "animation"),
+        "messageCall": (),
+        "messageLocation": (),
+        "messageVenue": (),
+        "messageContact": (),
+        "messageDice": (),
+        "messageAnimatedEmoji": (),
+        "messageExpiredPhoto": (),
+        "messageExpiredVideo": (),
+        "messageExpiredVideoNote": (),
+        "messageExpiredVoiceNote": (),
+        "messageStory": (),
+        "messageGame": (),
+        "messageInvoice": (),
+        "messagePaidMedia": (),
+        "messageGiveaway": (),
+        "messageUnsupported": (),
     }
 
     types: ClassVar[dict[str, str]] = {
@@ -32,6 +48,22 @@ class MsgProxy:
         "messageSticker": "sticker",
         "messagePoll": "poll",
         "messageAnimation": "animation",
+        "messageCall": "call",
+        "messageLocation": "location",
+        "messageVenue": "location",
+        "messageContact": "contact",
+        "messageDice": "dice",
+        "messageAnimatedEmoji": "emoji",
+        "messageExpiredPhoto": "expired photo",
+        "messageExpiredVideo": "expired video",
+        "messageExpiredVideoNote": "expired video note",
+        "messageExpiredVoiceNote": "expired voice",
+        "messageStory": "story",
+        "messageGame": "game",
+        "messageInvoice": "invoice",
+        "messagePaidMedia": "paid media",
+        "messageGiveaway": "giveaway",
+        "messageUnsupported": "unsupported message",
     }
 
     @classmethod
@@ -123,7 +155,7 @@ class MsgProxy:
         if self.content_type is None:
             return None
         doc = self.get_doc(self.msg)
-        return doc["local"]["path"]
+        return doc.get("local", {}).get("path")
 
     @property
     def local(self) -> dict:
@@ -148,7 +180,7 @@ class MsgProxy:
     @property
     def poll_question(self) -> str:
         assert self.is_poll
-        return self.msg["content"]["poll"]["question"]
+        return plain_text(self.msg["content"]["poll"]["question"])
 
     @property
     def poll_options(self) -> list[dict]:
@@ -260,3 +292,7 @@ class MsgProxy:
         if self.content_type != "sticker":
             return None
         return self.msg["content"].get("sticker", {}).get("is_animated")
+
+
+def plain_text(text: str | dict[str, Any]) -> str:
+    return text.get("text", "") if isinstance(text, dict) else text

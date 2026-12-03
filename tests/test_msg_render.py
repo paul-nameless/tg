@@ -6,7 +6,10 @@ from unittest.mock import MagicMock, patch
 from tg import config
 from tg.msg import MsgProxy
 from tg.utils import entity_urls, string_len_dwc, wrap_spans
-from tg.views import BOLD, DIM, FLAGS, UNDERLINE, MsgView, format_text
+from tg.views import BOLD, DIM, FLAGS, MSG_INDENT, UNDERLINE, MsgView, format_text
+
+IND = " " * MSG_INDENT
+LOCAL = {"is_downloading_completed": True, "is_downloading_active": False}
 
 
 def row_text(row: list[tuple[str, int]]) -> str:
@@ -118,8 +121,30 @@ class MsgRowsTest(unittest.TestCase):
     def test_time_on_first_line_at_right_edge(self) -> None:
         rows = self.rows(self.view(width=30), text_msg("hello\nworld"))
         texts = [row_text(r) for r in rows]
-        self.assertEqual(texts, ["   hello" + " " * 16 + "21:58", "   world"])
+        self.assertEqual(texts, [f"{IND}hello" + " " * 16 + "21:58", f"{IND}world"])
         self.assertEqual(string_len_dwc(texts[0]), 29)
+
+    def test_media_time_lines_up_with_text_time(self) -> None:
+        view = self.view(width=40)
+        voice = MsgProxy(
+            {
+                **text_msg("").msg,
+                "content": {
+                    "@type": "messageVoiceNote",
+                    "voice_note": {
+                        "duration": 39,
+                        "voice": {"size": 100, "local": LOCAL},
+                    },
+                    "is_listened": True,
+                },
+            }
+        )
+        with patch.object(config, "MSG_KIND_GLYPHS", {}):
+            media = row_text(self.rows(view, voice)[0])
+        text = row_text(self.rows(view, text_msg("hello"))[0])
+        self.assertEqual(string_len_dwc(media), string_len_dwc(text))
+        self.assertTrue(media.endswith("21:58"))
+        self.assertTrue(media.startswith("🎤 voice 0:39"))
 
     def test_flags_and_edited_mark_before_time(self) -> None:
         view = self.view(width=30)
@@ -129,7 +154,7 @@ class MsgRowsTest(unittest.TestCase):
         with patch.object(config, "MSG_FLAGS", {}):
             rows = self.rows(view, msg)
         self.assertEqual(rows[0][-3:], [("✓✓ ", FLAGS), ("✎ ", FLAGS), ("21:58", DIM)])
-        self.assertEqual(row_text(rows[1]), "   there")
+        self.assertEqual(row_text(rows[1]), f"{IND}there")
         with patch.object(config, "MSG_FLAGS", {"edited": "E"}):
             self.assertTrue(row_text(self.rows(view, msg)[0]).endswith("✓✓ E 21:58"))
 
@@ -145,7 +170,7 @@ class MsgRowsTest(unittest.TestCase):
     def test_text_wraps_before_time(self) -> None:
         rows = self.rows(self.view(width=30), text_msg("word " * 10))
         self.assertTrue(row_text(rows[0]).endswith(" 21:58"))
-        self.assertEqual(row_text(rows[0]), "   word word word word  21:58")
+        self.assertEqual(row_text(rows[0]), f"{IND}word word word word  21:58")
 
     def test_reply_quote_shows_sender_and_one_line(self) -> None:
         view = self.view(width=30)
@@ -162,9 +187,11 @@ class MsgRowsTest(unittest.TestCase):
         with patch("tg.views.parse_content", lambda msg, users: "q " * 40):
             texts = [row_text(r) for r in self.rows(view, msg)]
         self.assertEqual(len(texts), 3)
-        self.assertTrue(texts[0].startswith("   ▎Bro ") and texts[0].endswith("21:58"))
-        self.assertTrue(texts[1].startswith("   ▎q q") and texts[1].endswith("…"))
-        self.assertEqual(texts[2], "   hi")
+        self.assertTrue(
+            texts[0].startswith(f"{IND}▎Bro ") and texts[0].endswith("21:58")
+        )
+        self.assertTrue(texts[1].startswith(f"{IND}▎q q") and texts[1].endswith("…"))
+        self.assertEqual(texts[2], f"{IND}hi")
         self.assertTrue(all(string_len_dwc(text) < 30 for text in texts))
 
     def test_flags_default_to_glyphs(self) -> None:

@@ -2,6 +2,7 @@ import curses
 import itertools
 import logging
 import os
+import re
 import sys
 import unicodedata
 from _curses import window
@@ -9,7 +10,7 @@ from datetime import date, datetime
 from itertools import groupby
 from typing import Any, cast
 
-from tg import config, utils
+from tg import config, icons, utils
 from tg.buttons import Button, msg_buttons
 from tg.colors import (
     bold,
@@ -25,7 +26,7 @@ from tg.colors import (
     yellow,
 )
 from tg.models import Model, UserModel
-from tg.msg import MsgProxy
+from tg.msg import MsgProxy, plain_text
 from tg.tdlib import ChatType, get_chat_type, is_group
 from tg.utils import (
     Span,
@@ -76,6 +77,7 @@ REACTION = 1024
 HEART = 2048
 MINE = 4096
 QUOTE = 8192
+KIND = 16384
 
 STYLE_ATTRS = (
     (BOLD, curses.A_BOLD),
@@ -102,24 +104,7 @@ ENTITY_STYLES = {
 MSG_INDENT = 3
 QUOTE_COLOR_SHIFT = 16
 EDITED_GLYPH = "✎"
-CHAT_FLAG_GLYPHS = {
-    "online": "●",
-    "pinned": "⚲",
-    "muted": "⊘",
-    "unread": "●",
-    "unseen": "✓",
-    "seen": "✓✓",
-    "secret": "⚷",
-}
-MSG_FLAG_GLYPHS = {
-    "selected": "▣",
-    "forwarded": "↪",
-    "new": "•",
-    "unseen": "✓",
-    "seen": "✓✓",
-    "pending": "◷",
-    "failed": "✗",
-}
+KIND_LABELS = {"recording": "video note", "animation": "GIF"}
 PREVIEW_ROWS = 2
 REACTION_LABELS = {"reactionTypeCustomEmoji": "◆", "reactionTypePaid": "⭐"}
 PREVIEW_TITLE = 80
@@ -620,7 +605,7 @@ class ChatView:
     def _get_last_msg_data(self, chat: dict[str, Any]) -> tuple[str | None, str | None]:
         user, last_msg = get_last_msg(chat, self.model.users)
         last_msg = " ".join(last_msg.split())
-        if user:
+        if user and not is_service(MsgProxy(chat["last_message"])):
             chat_type = get_chat_type(chat)
             if chat_type and is_group(chat_type):
                 if self.model.is_me(user):
@@ -635,10 +620,8 @@ class ChatView:
 
     @staticmethod
     def _flags_label(flags: list[str]) -> str:
-        return " ".join(
-            config.CHAT_FLAGS.get(flag, CHAT_FLAG_GLYPHS.get(flag, flag))
-            for flag in flags
-        )
+        glyphs = (config.CHAT_FLAGS.get(f, icons.CHAT_FLAGS.get(f, f)) for f in flags)
+        return " ".join(glyph for glyph in glyphs if glyph)
 
     def _fit_flags(self, flags: list[str], room: int) -> str:
         label = f" {self._flags_label(flags)}"
@@ -691,7 +674,7 @@ class ChatView:
             return ""
         if self.model.is_me(chat["id"]) or not self.model.users.is_online(chat["id"]):
             return ""
-        mark = config.CHAT_FLAGS.get("online", CHAT_FLAG_GLYPHS["online"])
+        mark = config.CHAT_FLAGS.get("online", icons.CHAT_FLAGS["online"])
         return f" {mark}" if mark else ""
 
     @staticmethod
@@ -757,10 +740,8 @@ class MsgView:
             flags.append(self.states.get(state_type, state_type))
         if not flags:
             return ""
-        return " ".join(
-            config.MSG_FLAGS.get(flag, MSG_FLAG_GLYPHS.get(flag, flag))
-            for flag in flags
-        )
+        glyphs = (config.MSG_FLAGS.get(f, icons.MSG_FLAGS.get(f, f)) for f in flags)
+        return " ".join(glyph for glyph in glyphs if glyph)
 
     @staticmethod
     def _link_preview(msg_proxy: MsgProxy, width: int) -> list[Line]:
@@ -795,6 +776,11 @@ class MsgView:
         lines = self._reply_block(msg_proxy, width)
         if msg_proxy.is_message and msg_proxy.is_text:
             lines += format_text(msg_proxy.text_content, msg_proxy.text_entities)
+        elif msg_proxy.content_type == "emoji":
+            lines.append([(msg_proxy["content"]["emoji"], 0)])
+        elif msg_proxy.is_message and msg_proxy.content_type:
+            lines.append(media_line(msg_proxy))
+            lines += [[(line, 0)] for line in poll_lines(msg_proxy)]
         else:
             lines += [[(line, 0)] for line in self._parse_msg(msg_proxy).split("\n")]
         if caption := msg_proxy.caption:
@@ -805,11 +791,20 @@ class MsgView:
     def _name_row(self, user: str) -> Line | None:
         if not user:
             return None
-        return [(" " + truncate_to_len(user, max(self.w - 2, 0)), NAME | BOLD)]
+        return [(truncate_to_len(user, max(self.w - 1, 0)), NAME | BOLD)]
 
     def _msg_rows(
         self, msg_proxy: MsgProxy, is_selected: bool
     ) -> tuple[list[Line], str]:
+        if text := service_text(msg_proxy, self.model.users):
+            if self._is_marked(msg_proxy):
+                mark = config.MSG_FLAGS.get("selected", icons.MSG_FLAGS["selected"])
+                text = f"{mark} {text}"
+            width = max(self.w - 1 - MSG_INDENT, 1)
+            text = truncate_to_len(text, width)
+            pad = " " * max((width - string_len_dwc(text)) // 2, 0)
+            row: Line = [(" " * MSG_INDENT, INDENT), (pad, 0), (text, DIM | ITALIC)]
+            return [row], ""
         time = msg_proxy.date.strftime("%H:%M")
         user = self.model.users.get_user_label(msg_proxy.sender_id)
         flags = self._get_flags(msg_proxy)
@@ -819,7 +814,7 @@ class MsgView:
         if msg_proxy.msg.get("edit_date"):
             meta.append((edited_mark() + " ", FLAGS))
         if self._is_marked(msg_proxy):
-            mark = config.MSG_FLAGS.get("selected", MSG_FLAG_GLYPHS["selected"])
+            mark = config.MSG_FLAGS.get("selected", icons.MSG_FLAGS["selected"])
             meta.append((mark + " ", FLAGS | BOLD))
         meta.append((time, DIM))
         meta_w = sum(string_len_dwc(text) for text, _ in meta)
@@ -827,7 +822,16 @@ class MsgView:
         body_width = max(full - meta_w - 2, 1)
 
         lines = self._msg_lines(msg_proxy, body_width)
-        body = [row for line in lines for row in wrap_spans(line, body_width)]
+        glyph, glyph_line, glyph_style = "", -1, KIND
+        for i, line in enumerate(lines):
+            if line and line[0][1] & KIND:
+                glyph, glyph_line, lines[i] = line[0][0].strip(), i, line[1:]
+                glyph_style = line[0][1]
+        body: list[Line] = []
+        glyph_row = -1
+        for i, line in enumerate(lines):
+            glyph_row = len(body) if i == glyph_line else glyph_row
+            body += wrap_spans(line, body_width)
         body = body or [[]]
         reactions = reactions_line(msg_proxy.reactions)
         reaction_rows = wrap_spans(reactions, body_width) if reactions else []
@@ -844,7 +848,10 @@ class MsgView:
         used = sum(string_len_dwc(text) for text, _ in body[0])
         body[0] = body[0] + [(" " * max(full - used - meta_w, 1), 0)] + meta
         body += reaction_rows
-        return [[(" " * MSG_INDENT, INDENT)] + row for row in body], user
+        return [
+            gutter(row, glyph if i == glyph_row else "", glyph_style)
+            for i, row in enumerate(body)
+        ], user
 
     def _is_marked(self, msg_proxy: MsgProxy) -> bool:
         chat = self.model.chats.chats[self.model.current_chat]
@@ -920,6 +927,7 @@ class MsgView:
                     older is None
                     or older.date.date() != day
                     or older.sender_id != msg_proxy.sender_id
+                    or is_service(older)
                 )
                 if pos not in rendered:
                     rendered[pos] = self._msg_rows(msg_proxy, is_selected_msg)
@@ -1181,51 +1189,130 @@ def parse_content(msg: MsgProxy, users: UserModel) -> str:
     content = msg["content"]
     _type = content["@type"]
 
-    if _type == "messageBasicGroupChatCreate":
-        return f'[created the group "{content["title"]}"]'
+    if text := service_text(msg, users):
+        return text
+    if msg.content_type == "emoji":
+        return msg["content"]["emoji"]
+    line = media_line(msg)
+    return "".join(text for text, _ in line) + "".join(
+        f"\n{line}" for line in poll_lines(msg)
+    )
+
+
+def media_line(msg: MsgProxy) -> Line:
+    kind = msg.content_type or ""
+    glyph = config.MSG_KIND_GLYPHS.get(
+        kind, icons.MSG_KIND_GLYPHS.get(kind, msg.sticker_emoji)
+    )
+    line: Line = [(f"{glyph} ", KIND)] if glyph else []
+    label = KIND_LABELS.get(kind, kind)
+    sticker = msg.sticker_emoji if glyph != msg.sticker_emoji else None
+    details: list[str | None] = [msg.file_name, sticker, msg.duration]
+    if kind == "call":
+        label, details = call_info(msg)
+    elif kind == "poll":
+        details = [msg.poll_question, "closed" if msg.is_closed_poll else None]
+    elif kind == "location":
+        details = [msg["content"].get("venue", {}).get("title")]
+    elif kind == "contact":
+        contact = msg["content"]["contact"]
+        details = [f"{contact['first_name']} {contact['last_name']}".strip()]
+    elif kind == "game":
+        details = [msg["content"].get("game", {}).get("title")]
+    elif kind == "invoice":
+        details = [msg["content"].get("product_info", {}).get("title")]
+    elif kind == "dice":
+        details = [str(msg["content"].get("value", ""))]
+    details.append(msg.human_size)
+    download = get_download(msg.local, msg.size)
+    details.append("↓" if download == "no" else None if download == "yes" else download)
+    line.append((label, BOLD))
+    if info := " ".join(" · ".join(part for part in details if part).split()):
+        line.append((f" {info}", DIM))
+    if msg.is_listened is False or msg.is_viewed is False:
+        line = [(text, style | FLAGS) for text, style in line]
+    return line
+
+
+def poll_lines(msg: MsgProxy) -> list[str]:
+    if not msg.is_poll:
+        return []
+    return [
+        f" * {option['voter_count']} ({option['vote_percentage']}%) | "
+        f"{' '.join(plain_text(option['text']).split())}"
+        for option in msg.poll_options
+    ]
+
+
+def call_info(msg: MsgProxy) -> tuple[str, list[str | None]]:
+    content = msg["content"]
+    reason = content.get("discard_reason", {}).get("@type", "")
+    video = "video call" if content.get("is_video") else "call"
+    if reason == "callDiscardReasonMissed":
+        state = "cancelled" if msg.msg.get("is_outgoing") else "missed"
+    elif reason == "callDiscardReasonDeclined":
+        state = "declined"
+    else:
+        state = "outgoing" if msg.msg.get("is_outgoing") else "incoming"
+    duration = content.get("duration")
+    return f"{state} {video}", [utils.humanize_duration(duration) if duration else None]
+
+
+def is_service(msg: MsgProxy) -> bool:
+    return msg.is_message and not msg.is_text and not msg.content_type
+
+
+def service_text(msg: MsgProxy, users: UserModel) -> str | None:
+    if not is_service(msg):
+        return None
+    content = msg["content"]
+    _type = content["@type"]
+    if _type == "messageCustomServiceAction":
+        return " ".join(content.get("text", "").split()) or "service message"
+    who = users.get_user_label(msg.sender_id) or "Someone"
+    if _type in ("messageBasicGroupChatCreate", "messageSupergroupChatCreate"):
+        return f"{who} created «{content.get('title', '')}»"
     if _type == "messageChatAddMembers":
         user_ids = content["member_user_ids"]
         if user_ids[0] == msg.sender_id:
-            return "[joined the group]"
-        users_name = ", ".join(users.get_user_label(user_id) for user_id in user_ids)
-        return f"[added {users_name}]"
+            return f"{who} joined"
+        names = ", ".join(users.get_user_label(user_id) for user_id in user_ids)
+        return f"{who} added {names}"
     if _type == "messageChatDeleteMember":
-        user_id = content["user_id"]
-        if user_id == msg.sender_id:
-            return "[left the group]"
-        user_name = users.get_user_label(user_id)
-        return f"[removed {user_name}]"
+        if content["user_id"] == msg.sender_id:
+            return f"{who} left"
+        return f"{who} removed {users.get_user_label(content['user_id'])}"
     if _type == "messageChatChangeTitle":
-        return f'[changed the group name to "{content["title"]}"]'
+        return f"{who} renamed the chat to «{content['title']}»"
+    action = SERVICE_ACTIONS.get(_type)
+    if action is None:
+        action = " ".join(re.findall("[A-Z][a-z]*", _type)).lower()
+    return f"{who} {action}"
 
-    if not msg.content_type:
-        # not implemented
-        return f"[{_type}]"
 
-    content_text = ""
-    if msg.is_poll:
-        content_text = f"\n {msg.poll_question}"
-        for option in msg.poll_options:
-            content_text += f"\n * {option['voter_count']} ({option['vote_percentage']}%) | {option['text']}"
+SERVICE_ACTIONS = {
+    "messageChatJoinByLink": "joined via invite link",
+    "messageChatJoinByRequest": "joined",
+    "messageChatChangePhoto": "changed the chat photo",
+    "messageChatDeletePhoto": "removed the chat photo",
+    "messagePinMessage": "pinned a message",
+    "messageScreenshotTaken": "took a screenshot",
+    "messageContactRegistered": "joined Telegram",
+    "messageChatUpgradeTo": "upgraded the group",
+    "messageChatUpgradeFrom": "upgraded the group",
+    "messageVideoChatStarted": "started a video chat",
+    "messageVideoChatEnded": "ended the video chat",
+    "messageChatSetMessageAutoDeleteTime": "changed auto-delete",
+    "messageChatSetTheme": "changed the chat theme",
+}
 
-    parts = [
-        msg.content_type,
-        msg.file_name,
-        msg.sticker_emoji,
-        msg.duration,
-        msg.human_size,
-    ]
-    download = get_download(msg.local, msg.size)
-    if download == "no":
-        parts.append("↓")
-    elif download != "yes":
-        parts.append(download)
-    if msg.is_listened is False or msg.is_viewed is False:
-        parts.append("new")
-    if msg.is_closed_poll:
-        parts.append("closed")
-    info = " ".join(part for part in parts if part)
-    return f"[{info}]{content_text}"
+
+def gutter(row: Line, glyph: str, style: int = KIND) -> Line:
+    if not glyph:
+        return [(" " * MSG_INDENT, INDENT)] + row
+    glyph = truncate_to_len(glyph, MSG_INDENT - 1)
+    pad = " " * max(MSG_INDENT - 1 - string_len_dwc(glyph), 0)
+    return [(pad, INDENT), (glyph, style), (" ", INDENT)] + row
 
 
 def get_download(local: dict[str, str | bool | int], size: int | None) -> str | None:

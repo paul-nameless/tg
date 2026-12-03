@@ -167,30 +167,17 @@ NOTIFY_CMD = "terminal-notifier -title {title} -subtitle {subtitle} -message {ms
 # container. Voice notes can have only a single audio channel.
 VOICE_RECORD_CMD = "ffmpeg -f avfoundation -i ':0' -c:a libopus -b:a 32k {file_path}"
 
-# You can customize chat and msg flags however you want.
-# These are the defaults, override any of them, e.g. with one letter
-# flags like in mutt ("pinned": "P") or with emojis
-CHAT_FLAGS = {
-    "online": "●",
-    "pinned": "⚲",
-    "muted": "⊘",
-    # chat is marked as unread
-    "unread": "●",
-    # last msg haven't been seen by recipient
-    "unseen": "✓",
-    "secret": "⚷",
-    "seen": "✓✓",  # leave empty if you don't want to see it
-}
-MSG_FLAGS = {
-    "selected": "▣",
-    "forwarded": "↪",
-    "new": "•",
-    "unseen": "✓",
-    "edited": "✎",
-    "pending": "◷",
-    "failed": "✗",
-    "seen": "✓✓",  # leave empty if you don't want to see it
-}
+# Chat and message flags and the icon left of media messages default to plain
+# Unicode and emoji (all listed in tg/icons.py). Override any of them, e.g.
+# one letter like mutt ("pinned": "P") or an empty string to hide one.
+# Nerd Font icons look sharper: Ghostty, kitty and WezTerm draw them out of
+# the box, other terminals need a Nerd Font installed
+from tg.icons import NERD_CHAT_FLAGS, NERD_MSG_FLAGS, NERD_MSG_KIND_GLYPHS
+
+CHAT_FLAGS = NERD_CHAT_FLAGS
+MSG_FLAGS = NERD_MSG_FLAGS
+MSG_KIND_GLYPHS = NERD_MSG_KIND_GLYPHS
+# MSG_FLAGS = {**NERD_MSG_FLAGS, "seen": ""}  # Nerd icons, but hide "seen"
 
 # use this app to open url when there are multiple
 URL_VIEW = "urlview"
