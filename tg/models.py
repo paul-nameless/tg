@@ -512,21 +512,17 @@ class ChatModel:
         if len(chat_ids) < self.chats_limit:
             self.have_full_chat_list = True
 
-        for chat_id in chat_ids:
-            if chat_id in self.chat_ids or chat_id in self.inactive_chats:
-                continue
-            chat = self.fetch_chat(chat_id)
-            if chat:
+        pending = [
+            self.tg.get_chat(chat_id)
+            for chat_id in chat_ids
+            if chat_id not in self.chat_ids and chat_id not in self.inactive_chats
+        ]
+        for result in pending:
+            result.wait()
+            if result.error:
+                log.error(f"get chat error: {result.error_info}")
+            elif chat := result_update(result):
                 self.add_chat(chat)
-
-    def fetch_chat(self, chat_id: int) -> dict[str, Any]:
-        result = self.tg.get_chat(chat_id)
-        result.wait()
-
-        if result.error:
-            log.error(f"get chat error: {result.error_info}")
-            return {}
-        return result_update(result)
 
     def add_chat(self, chat: dict[str, Any]) -> None:
         chat_id = chat["id"]
