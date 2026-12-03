@@ -54,6 +54,12 @@ def run(tg: Tdlib, stdscr: window) -> None:
     if config.MOUSE:
         signal.signal(signal.SIGTSTP, stop_signal_handler)
 
+    def exit_signal_handler(sig: int, frame: FrameType | None) -> None:
+        sys.exit(0)
+
+    signal.signal(signal.SIGHUP, exit_signal_handler)
+    signal.signal(signal.SIGTERM, exit_signal_handler)
+
     for msg_type, handler in update_handlers.handlers.items():
         tg.add_update_handler(msg_type, partial(handler, controller))
 

@@ -1,6 +1,7 @@
 import logging
 import os
 import shlex
+import time
 import unicodedata
 from collections.abc import Callable
 from datetime import datetime
@@ -17,6 +18,7 @@ from tg import config
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.models import Model
 from tg.msg import MsgProxy
+from tg.player import Player, load_voice_speed, save_voice_speed
 from tg.tdlib import ChatAction, ChatType, Tdlib, get_chat_type, result_update
 from tg.utils import (
     copy_to_clipboard,
@@ -56,6 +58,13 @@ class HandlerType(Protocol):
 
 FunT = TypeVar("FunT", bound=FunctionType)
 
+PLAYABLE = ("voice", "audio")
+STATUS_SECONDS = 3
+PLAYER_MENU = "<Space> pause  n/p j/k next/prev  h/l seek  -/+ speed  g go to  s stop"
+SPEED_STEP = 0.1
+SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
+STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
+STREAM_PREFIX = 32 * 1024
 HELP_KEY_NAMES = {" ": "<Space>", "^@": "<C-Space>", "^J": "<Enter>", "^[": "<Esc>"}
 
 chat_handler: dict[str, HandlerType] = {}
@@ -96,6 +105,15 @@ class Controller:
         self.chat_list_in_msgs = config.CHAT_LIST_IN_MSGS
         model.on_msgs_loaded = self.render_msgs
         self.seen_reactions: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        self.player = Player(on_change=self.on_player_change)
+        self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
+        self.player.on_end = self.auto_next
+        self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
+        self.pending_play: tuple[int, int] | None = None
+        self.playing_kind: str | None = None
+        self.status_until = 0.0
+        self.menu_open = False
+        self.ticker: Thread | None = None
 
     def msgs_chat_size(self) -> float:
         if not self.chat_list_in_msgs:
@@ -492,8 +510,14 @@ class Controller:
     @bind(msg_handler, ["v"])
     def record_voice(self) -> None:
         file_path = f"/tmp/voice-{datetime.now()}.oga"
+        playing = self.player.playing and self.player.paused_at is None
+        if playing:
+            self.player.toggle_pause()
+        self.pending_play = None
         with suspend(self.view) as s:
             s.call(config.VOICE_RECORD_CMD.format(file_path=shlex.quote(file_path)))
+        if playing:
+            self.player.toggle_pause()
         resp = self.view.status.get_input(
             f"Do you want to send recording: {file_path}? [Y/n]"
         )
@@ -569,9 +593,147 @@ class Controller:
 
     @bind(msg_handler, ["l", "^J"])
     def open_current_msg(self) -> None:
-        """Open msg or file with cmd in mailcap"""
+        """Open msg or file with cmd in mailcap, play voice and audio"""
         msg = MsgProxy(self.model.current_msg)
+        playable = msg.content_type in PLAYABLE and config.BACKGROUND_AUDIO
+        if playable and self.player.available():
+            return self.play_msg(msg)
         self._open_msg(msg)
+
+    def play_msg(self, msg: MsgProxy, request: bool = True) -> None:
+        key = (msg.chat_id, msg.msg_id)
+        if key == self.player.key and self.player.playing:
+            return self.player.toggle_pause()
+        if not msg.is_downloaded:
+            if not msg.file_id:
+                return self.present_error("Can't play this msg")
+            if request:
+                self.download(msg.file_id, *key)
+            if not can_stream(msg):
+                if request:
+                    self.present_info("Downloading…")
+                self.pending_play = key
+                return
+        self.pending_play = None
+        self.playing_kind = msg.content_type
+        speed = self.voice_speed if msg.content_type == "voice" else 1.0
+        sender = self.model.users.get_user_label(msg.sender_id)
+        title = " · ".join(
+            part for part in (sender, msg.file_name or msg.content_type) if part
+        )
+        chat_msgs = self.model.msgs.msgs[msg.chat_id]
+
+        def source() -> tuple[str, int, bool]:
+            current = MsgProxy(chat_msgs.get(msg.msg_id, msg.msg))
+            local = current.local
+            prefix = local.get("downloaded_prefix_size", 0)
+            return local.get("path") or "", prefix, current.is_downloaded
+
+        log.info("Playing %s, streaming: %s", title, not msg.is_downloaded)
+        self.player.play(title, msg.duration_seconds, key, speed, source)
+        self.tg.open_message_content(*key)
+        self._start_ticker()
+
+    def auto_next(self, finished: tuple[int, int]) -> None:
+        if self.pending_play:
+            return
+        if self.player.key == finished and not self.player.playing:
+            self.play_neighbour(1, quiet=True)
+
+    def on_player_change(self) -> None:
+        previous = self.model.playing
+        self.model.playing = self.player.key if self.player.playing else None
+        self.model.paused = self.player.paused_at is not None
+        self.render_player()
+        for key in (previous, self.model.playing):
+            if key:
+                self.render_msgs_of(key[0])
+
+    def change_speed(self, delta: float) -> None:
+        self.player.change_speed(delta)
+        if self.playing_kind == "voice":
+            self.voice_speed = self.player.speed
+            save_voice_speed(SPEED_FILE, self.voice_speed)
+
+    def play_neighbour(self, step: int, quiet: bool = False) -> None:
+        if not self.player.key:
+            return
+        chat_id, msg_id = self.player.key
+        ids = self.model.msgs.msg_ids[chat_id]
+        index = ids.index(msg_id) - step if msg_id in ids else -1
+        while 0 <= index < len(ids):
+            msg = MsgProxy(self.model.msgs.msgs[chat_id][ids[index]])
+            if msg.content_type == self.playing_kind:
+                return self.play_msg(msg)
+            index -= step
+        if not quiet:
+            self.present_info(
+                f"No {'next' if step > 0 else 'previous'} {self.playing_kind}"
+            )
+
+    def _start_ticker(self) -> None:
+        if self.ticker is None or not self.ticker.is_alive():
+            self.ticker = Thread(target=self._tick, daemon=True)
+            self.ticker.start()
+
+    def _tick(self) -> None:
+        while self.is_running and self.player.key:
+            time.sleep(1)
+            self.render_player()
+
+    def render_player(self) -> None:
+        self.queue.put(self._draw_player)
+
+    def _draw_player(self) -> None:
+        if (
+            self.menu_open
+            or self.view.status.busy
+            or time.monotonic() < self.status_until
+        ):
+            return
+        self.view.status.draw(self.player.status(), clear=False)
+
+    def player_menu(self) -> None:
+        """Player: pause, next/prev, seek, speed, stop"""
+        if not self.player.playing and not self.pending_play:
+            return self.present_info("Nothing is playing")
+        self.menu_open = True
+        self.queue.put(partial(self.view.status.draw, PLAYER_MENU))
+        try:
+            key = self.view.get_key()
+        finally:
+            self.menu_open = False
+        actions: dict[str, Callable[[], None]] = {
+            " ": self.player.toggle_pause,
+            "n": lambda: self.play_neighbour(1),
+            "j": lambda: self.play_neighbour(1),
+            "p": lambda: self.play_neighbour(-1),
+            "k": lambda: self.play_neighbour(-1),
+            "l": lambda: self.player.seek(10),
+            "<Right>": lambda: self.player.seek(10),
+            "h": lambda: self.player.seek(-10),
+            "<Left>": lambda: self.player.seek(-10),
+            "+": lambda: self.change_speed(SPEED_STEP),
+            "=": lambda: self.change_speed(SPEED_STEP),
+            "-": lambda: self.change_speed(-SPEED_STEP),
+            "g": self.go_to_playing,
+            "s": self.stop_player,
+        }
+        if action := actions.get(key):
+            action()
+        self.render_player()
+
+    def stop_player(self) -> None:
+        self.pending_play = None
+        self.player.stop()
+
+    def go_to_playing(self) -> None:
+        if not self.player.key:
+            return
+        chat_id, msg_id = self.player.key
+        if self.model.set_current_chat_by_id(chat_id):
+            self.model.msgs.jump_to_msg_by_id(chat_id, msg_id)
+            self.render()
 
     @bind(msg_handler, ["x"])
     def press_button(self) -> None:
@@ -1032,6 +1194,7 @@ class Controller:
         self.queue.put(partial(self._update_status, level, msg))
 
     def _update_status(self, level: str, msg: str) -> None:
+        self.status_until = time.monotonic() + STATUS_SECONDS
         self.view.status.draw(f"{level}: {msg}")
 
     def render(self) -> None:
@@ -1173,6 +1336,20 @@ class Controller:
             self.render_msgs()
 
 
+def player_key() -> str:
+    key = config.PLAYER_KEY
+    bound = (*chat_handler, *msg_handler)
+    if len(key) != 1 or key.isdigit() or any(k.startswith(key) for k in bound):
+        log.warning("PLAYER_KEY %r is taken or invalid, using '.'", key)
+        return "."
+    return key
+
+
+PLAYER_KEY = player_key()
+bind(chat_handler, [PLAYER_KEY])(Controller.player_menu)
+bind(msg_handler, [PLAYER_KEY])(Controller.player_menu)
+
+
 def insert_replied_msg(msg: MsgProxy) -> str:
     text = msg.text_content if msg.is_text else msg.content_type
     if not text:
@@ -1212,3 +1389,10 @@ def emoji_name(emoji: str) -> str:
     return " ".join(
         name for name in names if name and not name.startswith(("variation", "zero"))
     )
+
+
+def can_stream(msg: MsgProxy) -> bool:
+    local = msg.local
+    streamable = msg.content_type in PLAYABLE and msg.mime_type in STREAMABLE
+    ready = local.get("downloaded_prefix_size", 0) >= STREAM_PREFIX
+    return streamable and ready and bool(local.get("path"))

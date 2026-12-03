@@ -38,6 +38,8 @@ MSG_KIND_GLYPHS = {
     "game": "🎮",
     "invoice": "🧾",
     "giveaway": "🎁",
+    "playing": "🔊",
+    "paused": "🔈",
 }
 
 NERD_CHAT_FLAGS = {
@@ -82,4 +84,6 @@ NERD_MSG_KIND_GLYPHS = {
     "game": "\U000f0297",
     "invoice": "\U000f0449",
     "giveaway": "\U000f0e44",
+    "playing": "\U000f040a",
+    "paused": "\U000f03e4",
 }

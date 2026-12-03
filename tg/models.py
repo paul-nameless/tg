@@ -41,6 +41,8 @@ class Model:
         self.users = UserModel(tg)
         self.current_chat = 0
         self.chats_top = 0
+        self.playing: tuple[int, int] | None = None
+        self.paused = False
         self.downloads: dict[int, tuple[int, int]] = {}
         self.selected: dict[int, list[int]] = defaultdict(list)
         self.copied_msgs: tuple[int, list[int]] = (0, [])

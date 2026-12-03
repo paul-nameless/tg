@@ -329,6 +329,19 @@ class View:
             self.mouse = position
         return key
 
+    def get_key(self) -> str:
+        try:
+            ch = self.stdscr.get_wch()
+        except curses.error:
+            return "UNKNOWN"
+        if ch == "\x1b" and (mouse := self._mouse_event("[<")):
+            return mouse
+        if ch == curses.KEY_MOUSE:
+            return self._mouse_event("") or "UNKNOWN"
+        if isinstance(ch, int):
+            return SPECIAL_KEYS.get(ch, "UNKNOWN")
+        return config.KEY_ALIASES.get(key_name(ch), key_name(ch))
+
     def get_keys(self) -> tuple[int, str]:
         keys = repeat_factor = ""
 
@@ -400,6 +413,7 @@ class StatusView:
         self.win = Win(stdscr.subwin(self.h, self.w, self.y, self.x))
         self.win.keypad(True)
         self._refresh = self.win.refresh
+        self.busy = False
 
     def resize(self, rows: int, cols: int) -> None:
         self.w = cols - 1
@@ -407,12 +421,17 @@ class StatusView:
         self.win.resize(self.h, self.w)
         self.win.mvwin(self.y, self.x)
 
-    def draw(self, msg: str = "") -> None:
-        self._wipe()
-        self.win.addstr(0, 0, msg.replace("\n", " ")[: self.w])
+    def draw(self, msg: str = "", clear: bool = True) -> None:
+        if clear:
+            self._wipe()
+        else:
+            self.win.erase()
+        text = truncate_to_len(msg.replace("\n", " "), max(self.w - 1, 0))
+        self.win.addstr(0, 0, text)
         self._refresh()
 
     def get_input(self, prefix: str = "") -> str | None:
+        self.busy = True
         utils.mouse(False)
         curses.curs_set(1)
         buff = ""
@@ -457,6 +476,7 @@ class StatusView:
             curses.cbreak()
             curses.noecho()
             utils.mouse(True)
+            self.busy = False
 
         return buff
 
@@ -846,7 +866,7 @@ class MsgView:
         elif msg_proxy.content_type == "emoji":
             lines.append([(msg_proxy["content"]["emoji"], 0)])
         elif msg_proxy.is_message and msg_proxy.content_type:
-            lines.append(media_line(msg_proxy))
+            lines.append(media_line(msg_proxy, self._play_state(msg_proxy)))
             lines += [[(line, 0)] for line in poll_lines(msg_proxy)]
         else:
             lines += [[(line, 0)] for line in self._parse_msg(msg_proxy).split("\n")]
@@ -854,6 +874,11 @@ class MsgView:
             lines += format_text(caption, msg_proxy.caption_entities)
         lines += self._link_preview(msg_proxy, width)
         return lines
+
+    def _play_state(self, msg_proxy: MsgProxy) -> str | None:
+        if self.model.playing != (msg_proxy.chat_id, msg_proxy.msg_id):
+            return None
+        return "paused" if self.model.paused else "playing"
 
     def _name_row(self, user: str) -> Line | None:
         if not user:
@@ -1266,7 +1291,7 @@ def parse_content(msg: MsgProxy, users: UserModel) -> str:
     )
 
 
-def media_line(msg: MsgProxy) -> Line:
+def media_line(msg: MsgProxy, play_state: str | None = None) -> Line:
     kind = msg.content_type or ""
     glyph = config.MSG_KIND_GLYPHS.get(
         kind, icons.MSG_KIND_GLYPHS.get(kind, msg.sticker_emoji)
@@ -1296,7 +1321,12 @@ def media_line(msg: MsgProxy) -> Line:
     line.append((label, BOLD))
     if info := " ".join(" · ".join(part for part in details if part).split()):
         line.append((f" {info}", DIM))
-    if msg.is_listened is False or msg.is_viewed is False:
+    if play_state:
+        icon = config.MSG_KIND_GLYPHS.get(play_state, icons.MSG_KIND_GLYPHS[play_state])
+        if line and line[0][1] & KIND:
+            line[0] = (f"{icon} ", KIND)
+        line = [(text, style | TIME) for text, style in line]
+    elif msg.is_listened is False or msg.is_viewed is False:
         line = [(text, style | FLAGS) for text, style in line]
     return line
 

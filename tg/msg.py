@@ -128,6 +128,18 @@ class MsgProxy:
         return utils.humanize_duration(doc["duration"])
 
     @property
+    def mime_type(self) -> str:
+        if self.content_type not in ("audio", "voice", "document", "video"):
+            return ""
+        return self.get_doc(self.msg, deep=1).get("mime_type", "")
+
+    @property
+    def duration_seconds(self) -> int:
+        if self.content_type not in ("audio", "voice", "video", "recording"):
+            return 0
+        return self.get_doc(self.msg, deep=1).get("duration", 0)
+
+    @property
     def file_name(self) -> str | None:
         if self.content_type not in ("audio", "document", "video"):
             return None

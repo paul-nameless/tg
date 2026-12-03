@@ -79,6 +79,9 @@ else:
 CHAT_FLAGS: dict[str, str] = {}
 MSG_KIND_GLYPHS: dict[str, str] = {}
 MOUSE = True
+BACKGROUND_AUDIO = True
+VOICE_SPEED = 1.5
+PLAYER_KEY = "."
 
 MSG_FLAGS: dict[str, str] = {}
 
