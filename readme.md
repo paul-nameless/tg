@@ -232,6 +232,9 @@ TERMINAL_TITLE_UNREAD = "tg • {unread}"
 # show the chat list next to messages, toggle with z
 CHAT_LIST_IN_MSGS = True
 
+# chat list width next to messages, in percent of the screen
+CHAT_LIST_WIDTH = 20
+
 # lines per chat in the chat list: 2 puts the preview under the title, 1 is compact
 CHAT_ROWS = 2
 
