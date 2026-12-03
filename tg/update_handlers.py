@@ -239,7 +239,7 @@ def update_file(controller: Controller, update: dict[str, Any]) -> None:
     local = update["file"]["local"]
     chat_id, msg_id = controller.model.downloads.get(file_id, (None, None))
     if chat_id is None or msg_id is None:
-        log.warning("Can't find information about file with file_id=%s", file_id)
+        log.debug("Untracked file_id=%s", file_id)
         return
     msg = controller.model.msgs.msgs[chat_id].get(msg_id)
     if not msg:

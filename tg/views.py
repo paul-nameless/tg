@@ -338,7 +338,7 @@ class View:
                 ch = self.stdscr.get_wch()
             except curses.error:
                 break
-            log.info("raw ch: %r", ch)
+            log.debug("raw ch: %r", ch)
             if isinstance(ch, int):
                 keys += SPECIAL_KEYS.get(ch, "")
                 break
@@ -738,7 +738,7 @@ class MsgView:
         ):
             flags.append("seen")
         if state := msg_proxy.msg.get("sending_state"):
-            log.info("state: %s", state)
+            log.debug("state: %s", state)
             state_type = state["@type"]
             flags.append(self.states.get(state_type, state_type))
         if not flags:

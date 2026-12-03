@@ -137,7 +137,7 @@ class Model:
         if chat_id is None:
             return {}
         current_msg = self.msgs.current_msgs[chat_id]
-        log.info("current-msg: %s", current_msg)
+        log.debug("current-msg: %s", current_msg)
         msg_id = self.msgs.msg_ids[chat_id][current_msg]
         return self.msgs.msgs[chat_id][msg_id]
 
@@ -563,7 +563,7 @@ class ChatModel:
                 log.info(f"Removing chat '{chat['title']}'")
             else:
                 self._sort_chats()
-                log.info(f"Updated chat with keys {list(updates)}")
+                log.debug("Updated chat with keys %s", list(updates))
             return True
 
         if _chat := self.inactive_chats.get(chat_id):
@@ -674,7 +674,7 @@ class MsgModel:
             )
 
     def remove_messages(self, chat_id: int, msg_ids: list[int]) -> None:
-        log.info(f"removing msg {msg_ids=}")
+        log.debug("removing msgs %s", msg_ids)
         with self.lock:
             selected = self._selected_id(chat_id)
             for msg_id in msg_ids:
@@ -687,8 +687,8 @@ class MsgModel:
             self._reselect(chat_id, selected)
 
     def add_message(self, chat_id: int, msg: dict[str, Any]) -> None:
-        log.info(f"adding {msg=}")
         msg_id = msg["id"]
+        log.debug("adding msg %s", msg_id)
         with self.lock:
             if msg_id in self.msgs[chat_id]:
                 self.msgs[chat_id][msg_id] = msg
