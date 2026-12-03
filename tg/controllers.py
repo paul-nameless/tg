@@ -64,6 +64,7 @@ SPEED_STEP = 0.1
 SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
 STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
 STREAM_PREFIX = 32 * 1024
+PALETTE_SKIP = ("chat_commands", "msg_commands", "click")
 HELP_KEY_NAMES = {" ": "<Space>", "^@": "<C-Space>", "^J": "<Enter>", "^[": "<Esc>"}
 
 chat_handler: dict[str, HandlerType] = {}
@@ -196,22 +197,63 @@ class Controller:
             s.run_with_input(config.URL_VIEW, "\n".join(urls))
 
     @staticmethod
-    def format_help(bindings: dict[str, HandlerType]) -> str:
+    def help_rows(bindings: dict[str, HandlerType]) -> list[tuple[str, str, str]]:
         groups: dict[str, list[str]] = {}
         docs: dict[str, str] = {}
         for key, fun in bindings.items():
             groups.setdefault(fun.__name__, []).append(HELP_KEY_NAMES.get(key, key))
             docs[fun.__name__] = fun.__doc__ or ""
-        rows = sorted(
-            ((", ".join(keys), name) for name, keys in groups.items()),
+        return sorted(
+            ((", ".join(keys), name, docs[name]) for name, keys in groups.items()),
             key=lambda row: row[0],
         )
-        keys_width = max(len(keys) for keys, _ in rows)
-        name_width = max(len(name) for _, name in rows)
+
+    @classmethod
+    def format_help(cls, bindings: dict[str, HandlerType]) -> str:
+        rows = cls.help_rows(bindings)
+        keys_width = max(len(keys) for keys, _, _ in rows)
+        name_width = max(len(name) for _, name, _ in rows)
         return "\n".join(
-            f"{keys:<{keys_width}}  {name:<{name_width}}  {docs[name]}".rstrip()
-            for keys, name in rows
+            f"{keys:<{keys_width}}  {name:<{name_width}}  {doc}".rstrip()
+            for keys, name, doc in rows
         )
+
+    def chat_commands(self) -> str | None:
+        """Pick a chat command in fzf and run it"""
+        return self.run_command(chat_handler, "chat")
+
+    def msg_commands(self) -> str | None:
+        """Pick a msg command in fzf and run it"""
+        return self.run_command(msg_handler, "msg")
+
+    def run_command(self, bindings: dict[str, HandlerType], prompt: str) -> str | None:
+        funs = {fun.__name__: fun for fun in bindings.values()}
+        rows = [
+            (keys, name, doc)
+            for keys, name, doc in self.help_rows(bindings)
+            if name not in PALETTE_SKIP
+        ]
+        rows.sort(key=lambda row: row[1])
+        name_width = max(len(name) for _, name, _ in rows)
+        keys_width = max(len(keys) for keys, _, _ in rows)
+        lines = "\n".join(
+            f"{name}\t{name.replace('_', ' '):<{name_width}}  "
+            f"\x1b[33m{keys:<{keys_width}}\x1b[0m  \x1b[2m{doc}\x1b[0m"
+            for keys, name, doc in rows
+        )
+        cmd = (
+            f"{config.FZF} --ansi --delimiter='\t' --with-nth=2 --tiebreak=begin"
+            f" --prompt='{prompt} › '"
+        )
+        with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
+            src.write(lines)
+            src.flush()
+            with suspend(self.view) as s:
+                s.call(f"{cmd} < {src.name} > {out.name}")
+            picked = out.read().split("\t")[0].strip()
+        if fun := funs.get(picked):
+            return fun(self, 1)
+        return None
 
     @bind(chat_handler, ["?"])
     def show_chat_help(self) -> None:
@@ -1387,18 +1429,34 @@ class Controller:
             self.render_msgs()
 
 
-def player_key() -> str:
-    key = config.PLAYER_KEY
+def is_free(key: str) -> bool:
     bound = (*chat_handler, *msg_handler)
-    if len(key) != 1 or key.isdigit() or any(k.startswith(key) for k in bound):
-        log.warning("PLAYER_KEY %r is taken or invalid, using '.'", key)
-        return "."
-    return key
+    return (
+        len(key) == 1
+        and not key.isdigit()
+        and not any(k.startswith(key) for k in bound)
+    )
 
 
-PLAYER_KEY = player_key()
-bind(chat_handler, [PLAYER_KEY])(Controller.player_menu)
-bind(msg_handler, [PLAYER_KEY])(Controller.player_menu)
+def free_key(name: str, default: str) -> str | None:
+    key = getattr(config, name)
+    if is_free(key):
+        return key
+    if is_free(default):
+        log.warning("%s %r is taken or invalid, using %r", name, key, default)
+        return default
+    log.warning("%s %r and default %r are taken, %s is off", name, key, default, name)
+    return None
+
+
+PLAYER_KEY = free_key("PLAYER_KEY", ".")
+if PLAYER_KEY:
+    bind(chat_handler, [PLAYER_KEY])(Controller.player_menu)
+    bind(msg_handler, [PLAYER_KEY])(Controller.player_menu)
+PALETTE_KEY = free_key("PALETTE_KEY", ";")
+if PALETTE_KEY:
+    bind(chat_handler, [PALETTE_KEY])(Controller.chat_commands)
+    bind(msg_handler, [PALETTE_KEY])(Controller.msg_commands)
 
 
 def insert_replied_msg(msg: MsgProxy) -> str:

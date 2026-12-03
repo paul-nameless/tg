@@ -17,6 +17,8 @@ More in [Command line and agents](#command-line-and-agents).
 
 ## Features
 
+- hooks: scripts that add notes under msgs, e.g. transcribe voice msgs locally or describe photos and stickers with a model
+- command palette: `;` lists every command of the pane in fzf, so you don't need to remember keys
 - background player for voice msgs and music: starts while still downloading, next/prev, seek, speed (voice speed is remembered, 1.5× by default)
 - record and send voice msgs from your default mic
 - attach files with yazi, ranger or nnn: pictures, documents, audio, video, several at once
@@ -33,7 +35,6 @@ More in [Command line and agents](#command-line-and-agents).
 - command line and agent skill: unread, history, search, download, send (close the TUI first)
 - vim keys that also work in the Russian layout (Ukrainian with `KEY_ALIASES`)
 - QR code login
-- hooks, e.g. to transcribe voice msgs
 
 ## Requirements
 
@@ -197,6 +198,9 @@ BACKGROUND_AUDIO = True
 VOICE_SPEED = 1.5
 PLAYER_KEY = "."
 
+# opens the command palette in fzf
+PALETTE_KEY = ";"
+
 # use this app to open url when there are multiple
 URL_VIEW = "urlview"
 
@@ -236,6 +240,16 @@ TODAY_LABEL = "Today"  # e.g. "Hoy", "Сегодня"
 
 # title of the chat with yourself
 SAVED_MESSAGES = "Saved Messages"
+
+# hooks run for the open chat: they get its last msgs as JSON on stdin and
+# print {"type": "note", "msg_id": 123, "text": "..."} lines shown under msgs
+HOOKS = [
+    {
+        "cmd": "~/.config/tg/hooks/tldr.py",
+        "types": ["voice", "recording", "photo", "sticker"],
+        "timeout": 600,
+    },
+]
 
 # terminal title, None leaves it alone. TERMINAL_TITLE_UNREAD is used while
 # something is unread: {unread} is the number of unread chats, {last_event} the
@@ -309,7 +323,7 @@ vi like keybindings are used in the project. Can be used commands like `4j` - 4 
 
 For navigation arrow keys also can be used.
 
-Press `?` in the chats or msgs pane to see all keys. To add key aliases, set `KEY_ALIASES` in the configuration.
+Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in fzf and run it (`PALETTE_KEY` in the config). To add key aliases, set `KEY_ALIASES` in the configuration.
 
 ### Chats:
 
@@ -331,6 +345,7 @@ Press `?` in the chats or msgs pane to see all keys. To add key aliases, set `KE
 
 ## Msgs:
 
+- `;`: pick a command in fzf and run it
 - `j,k`: move up/down
 - `J,K`: move 10 msgs up/down
 - `G`: move to the last msg (at the bottom)
@@ -370,6 +385,7 @@ Press `?` in the chats or msgs pane to see all keys. To add key aliases, set `KE
 - `!`: open msg with custom cmd
 
 ## Publish
+- `;`: pick a command in fzf and run it
 
 Run task to automatically increase version and release (https://taskfile.dev):
 

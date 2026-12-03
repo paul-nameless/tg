@@ -7,12 +7,13 @@ from unittest.mock import MagicMock, patch
 
 from tg import config
 from tg.controllers import (
+    PALETTE_KEY,
     PLAYER_KEY,
     Controller,
     can_stream,
     chat_handler,
+    free_key,
     msg_handler,
-    player_key,
 )
 from tg.msg import MsgProxy
 from tg.player import Player, load_voice_speed, save_voice_speed
@@ -309,19 +310,28 @@ class StreamAndSpeedTest(unittest.TestCase):
         self.assertTrue(all(style & TIME for _, style in playing))
 
     def test_player_key_bound_in_both_panes(self) -> None:
+        assert PLAYER_KEY
         self.assertEqual(chat_handler[PLAYER_KEY].__name__, "player_menu")
         self.assertEqual(msg_handler[PLAYER_KEY].__name__, "player_menu")
+
+    def test_palette_key_bound_in_both_panes(self) -> None:
+        assert PALETTE_KEY
+        self.assertEqual(chat_handler[PALETTE_KEY].__name__, "chat_commands")
+        self.assertEqual(msg_handler[PALETTE_KEY].__name__, "msg_commands")
+        self.assertEqual(msg_handler["^P"].__name__, "prev_msg")
 
     def test_m4a_voice_waits_for_download(self) -> None:
         msg = voice(3, downloaded=False, prefix=10**5)
         msg["content"]["voice_note"]["mime_type"] = "audio/mp4"
         self.assertFalse(can_stream(MsgProxy(msg)))
 
-    def test_taken_player_key_falls_back_to_dot(self) -> None:
+    def test_taken_key_falls_back_to_free_default(self) -> None:
         with patch.object(config, "PLAYER_KEY", "p"):
-            self.assertEqual(player_key(), ".")
+            self.assertEqual(free_key("PLAYER_KEY", "w"), "w")
         with patch.object(config, "PLAYER_KEY", "w"):
-            self.assertEqual(player_key(), "w")
+            self.assertEqual(free_key("PLAYER_KEY", "."), "w")
+        with patch.object(config, "PALETTE_KEY", "p"):
+            self.assertIsNone(free_key("PALETTE_KEY", "j"))
 
 
 if __name__ == "__main__":

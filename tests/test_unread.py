@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from tg import config
 from tg.controllers import Controller
 from tg.tdlib import Tdlib
 from tg.update_handlers import update_unread_chat_count
@@ -49,8 +50,14 @@ class UnreadCountTest(unittest.TestCase):
         self.assertEqual(self.title(10, width=16), "Chats (10)")
 
     def test_terminal_title_shows_unread_chats(self) -> None:
-        for unread, title in ((3, "tg • 3"), (0, "tg")):
-            self.render(unread).view.set_title.assert_called_once_with(title)
+        with (
+            patch.object(config, "TERMINAL_TITLE", "tg"),
+            patch.object(
+                config, "TERMINAL_TITLE_UNREAD", "tg • {unread} • {last_event:.40}"
+            ),
+        ):
+            for unread, title in ((3, "tg • 3"), (0, "tg")):
+                self.render(unread).view.set_title.assert_called_once_with(title)
 
 
 class TerminalTitleTest(unittest.TestCase):

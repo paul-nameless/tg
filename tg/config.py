@@ -83,6 +83,7 @@ MOUSE = True
 BACKGROUND_AUDIO = True
 VOICE_SPEED = 1.5
 PLAYER_KEY = "."
+PALETTE_KEY = ";"
 
 MSG_FLAGS: dict[str, str] = {}
 
