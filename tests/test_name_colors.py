@@ -4,21 +4,17 @@ from unittest.mock import MagicMock, patch
 
 from tg import config
 from tg.utils import NAME_COLOR, get_color_by_str
-from tg.views import ChatView, name_color
 
-
-def model(my_name: str) -> MagicMock:
-    m = MagicMock()
-    m.is_my_name.side_effect = lambda name: name == my_name
-    return m
+ME = 100
+NAMESAKE = 200
+from tests.test_msg_render import text_msg
+from tg.views import ChatView, MsgView, name_color
 
 
 class NameColorTest(unittest.TestCase):
     def test_default_colors_by_name(self) -> None:
-        m = model("Paul")
         with patch.object(config, "MY_COLOR", None):
-            self.assertEqual(name_color(m, "Paul"), get_color_by_str("Paul"))
-        m.is_my_name.assert_not_called()
+            self.assertEqual(name_color("Paul", True), get_color_by_str("Paul"))
 
     def test_one_name_color_without_users_colors(self) -> None:
         get_color_by_str.cache_clear()
@@ -27,11 +23,27 @@ class NameColorTest(unittest.TestCase):
         get_color_by_str.cache_clear()
 
     def test_my_color_for_me_only(self) -> None:
-        m = model("Paul")
         with patch.object(config, "MY_COLOR", 28):
-            self.assertEqual(name_color(m, "Paul"), 28)
-            self.assertEqual(name_color(m, "You", mine=True), 28)
-            self.assertEqual(name_color(m, "Bob"), get_color_by_str("Bob"))
+            self.assertEqual(name_color("Paul", True), 28)
+            self.assertEqual(name_color("Paul", False), get_color_by_str("Paul"))
+
+    def test_namesake_in_group_keeps_name_color(self) -> None:
+        view = MsgView.__new__(MsgView)
+        view.h, view.w = 20, 60
+        view.model = MagicMock()
+        view.model.is_me.side_effect = lambda user_id: user_id == ME
+        view.model.users.get_user_label.return_value = "Paul"
+        view._get_flags = lambda msg_proxy: ""
+        msgs = []
+        for i, sender in enumerate((ME, NAMESAKE)):
+            msg = text_msg("hi").msg
+            msg["id"] = i
+            msg["sender_id"] = {"user_id": sender}
+            msgs.append((i, msg))
+        with patch.object(config, "MY_COLOR", 28):
+            items = view._collect_msgs_to_draw(0, msgs, 0)
+        colors = [color for rows, _, _, color in items if len(rows) > 1]
+        self.assertEqual(sorted(colors), sorted([28, get_color_by_str("Paul")]))
 
 
 class ChatTypeColorTest(unittest.TestCase):
@@ -39,7 +51,7 @@ class ChatTypeColorTest(unittest.TestCase):
         self, chat_type: dict[str, Any], me: bool = False, bot: bool = False
     ) -> int:
         view = ChatView.__new__(ChatView)
-        view.model = model("Paul")
+        view.model = MagicMock()
         view.model.is_me.return_value = me
         view.model.users.is_bot.return_value = bot
         chat = {"id": 1, "type": chat_type, "is_marked_as_unread": False}

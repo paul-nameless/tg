@@ -61,9 +61,6 @@ class Model:
     def is_me(self, user_id: int) -> bool:
         return self.get_me()["id"] == user_id
 
-    def is_my_name(self, name: str) -> bool:
-        return name == self.users.get_user_label(self.get_me().get("id", 0))
-
     def chat_title(self, chat: dict[str, Any]) -> str:
         if self.is_me(chat["id"]):
             return config.SAVED_MESSAGES or chat["title"]

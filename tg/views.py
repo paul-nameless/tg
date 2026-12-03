@@ -102,7 +102,6 @@ ENTITY_STYLES = {
 MSG_INDENT = 3
 QUOTE_COLOR_SHIFT = 16
 EDITED_GLYPH = "✎"
-YOU = "You"
 CHAT_FLAG_GLYPHS = {
     "online": "●",
     "pinned": "⚲",
@@ -534,13 +533,14 @@ class ChatView:
             kind = "bot" if self.model.users.is_bot(chat["id"]) else kind
         color = type_colors.get(kind)
         if color is None or (mine and config.MY_COLOR is not None):
-            color = name_color(self.model, title, mine)
+            color = name_color(title, mine)
         attr = selected_color(color, is_selected)
         return attr | bold if self._is_unread(chat) else attr
 
-    def _sender_attr(self, sender: str, is_selected: bool) -> int:
-        color = name_color(self.model, sender, mine=sender == YOU)
-        return selected_color(color, is_selected)
+    def _sender_attr(self, chat: dict[str, Any], sender: str, is_selected: bool) -> int:
+        msg = chat.get("last_message") or {}
+        mine = self.model.is_me(msg.get("sender_id", {}).get("user_id"))
+        return selected_color(name_color(sender, mine), is_selected)
 
     def _preview_attr(self, is_selected: bool) -> int:
         return self._msg_color(is_selected) | dim
@@ -572,7 +572,9 @@ class ChatView:
         if action:
             self._put(y, 2, action, self._unread_color(is_selected), end)
             return
-        x = self._put(y, 2, prefix, self._sender_attr(sender or "", is_selected), end)
+        x = self._put(
+            y, 2, prefix, self._sender_attr(chat, sender or "", is_selected), end
+        )
         self._put(y, x, text or "", self._preview_attr(is_selected), end)
 
     def _draw_one_row(
@@ -611,7 +613,7 @@ class ChatView:
         )
         if sender:
             x = self._put(
-                y, x, f" {sender}:", self._sender_attr(sender, is_selected), end
+                y, x, f" {sender}:", self._sender_attr(chat, sender, is_selected), end
             )
         self._put(y, x, f" {text or ''}", self._preview_attr(is_selected), end)
 
@@ -622,7 +624,7 @@ class ChatView:
             chat_type = get_chat_type(chat)
             if chat_type and is_group(chat_type):
                 if self.model.is_me(user):
-                    return YOU, last_msg
+                    return "You", last_msg
                 return self.model.users.get_user_label(user), last_msg
 
         return None, last_msg
@@ -860,7 +862,8 @@ class MsgView:
         if not content:
             return []
         sender = self.model.users.get_user_label(reply_msg.sender_id)
-        color = QUOTE | (name_color(self.model, sender) << QUOTE_COLOR_SHIFT)
+        mine = self.model.is_me(reply_msg.sender_id)
+        color = QUOTE | (name_color(sender, mine) << QUOTE_COLOR_SHIFT)
         row_width = max(width - 1, 4)
         if string_len_dwc(content) > row_width:
             content = truncate_to_len(content, row_width - 1) + "…"
@@ -875,7 +878,7 @@ class MsgView:
         current_msg_idx: int,
         msgs: list[tuple[int, dict[str, Any]]],
         min_msg_padding: int,
-    ) -> list[tuple[list[Line], bool, int, str]]:
+    ) -> list[tuple[list[Line], bool, int, int]]:
         """
         Tries to collect list of messages that will satisfy `min_msg_padding`
         theshold. Long messages could prevent other messages from displaying on
@@ -885,7 +888,7 @@ class MsgView:
         message could be visible on the screen.
         """
         selected_item_idx: int | None = None
-        collected_items: list[tuple[list[Line], bool, int, str]] = []
+        collected_items: list[tuple[list[Line], bool, int, int]] = []
         screen_overflow = False
         today = date.today()
         proxies = [MsgProxy(msg) for _, msg in msgs]
@@ -910,7 +913,7 @@ class MsgView:
                         screen_overflow = True
                         break
                     collected_items.append(
-                        (self._day_separator(newer_day, today), False, line_num, "")
+                        (self._day_separator(newer_day, today), False, line_num, -1)
                     )
                 newer_day = day
                 show_name = (
@@ -922,6 +925,8 @@ class MsgView:
                     rendered[pos] = self._msg_rows(msg_proxy, is_selected_msg)
                 body, user = rendered[pos]
                 name_row = self._name_row(user)
+                mine = self.model.is_me(msg_proxy.sender_id)
+                color = name_color(user, mine)
                 rows = [name_row] + body if show_name and name_row else body
                 if line_num - len(rows) < 1:
                     screen_overflow = True
@@ -931,16 +936,16 @@ class MsgView:
                             preview = [name_row] + body[-(visible - 1) :]
                         else:
                             preview = body[-visible:]
-                        collected_items.append((preview, False, 1, user))
+                        collected_items.append((preview, False, 1, color))
                     break
                 line_num -= len(rows)
                 top = (len(collected_items), name_row, rows is body)
-                collected_items.append((rows, is_selected_msg, line_num, user))
+                collected_items.append((rows, is_selected_msg, line_num, color))
                 if is_selected_msg:
                     selected_item_idx = len(collected_items) - 1
             if top is not None:
                 idx, name_row, nameless = top
-                rows, is_selected_msg, line_num_top, user = collected_items[idx]
+                rows, is_selected_msg, line_num_top, color = collected_items[idx]
                 is_last = idx == len(collected_items) - 1
                 if nameless and name_row and is_last:
                     if line_num_top > 1:
@@ -948,10 +953,10 @@ class MsgView:
                         rows = [name_row] + rows
                     elif not is_selected_msg:
                         rows = [name_row] + rows[1:]
-                    collected_items[idx] = (rows, is_selected_msg, line_num_top, user)
+                    collected_items[idx] = (rows, is_selected_msg, line_num_top, color)
             if newer_day is not None and not screen_overflow and line_num > 1:
                 collected_items.append(
-                    (self._day_separator(newer_day, today), False, line_num - 1, "")
+                    (self._day_separator(newer_day, today), False, line_num - 1, -1)
                 )
             if (
                 # ignore first and last msg
@@ -985,7 +990,7 @@ class MsgView:
         if not msgs_to_draw:
             log.error("Can't collect message for drawing!")
 
-        for rows, selected, line_num, user in msgs_to_draw:
+        for rows, selected, line_num, name in msgs_to_draw:
             for i, row in enumerate(rows):
                 if selected and SELECTED_BG is not None:
                     fill = " " * max(self.w - 1, 0)
@@ -993,7 +998,7 @@ class MsgView:
                 column = 0
                 for text, style in row:
                     if text and not style & INDENT:
-                        attr = self._style_attr(style, user, selected)
+                        attr = self._style_attr(style, name, selected)
                         self.win.addstr(line_num + i, column, text, attr)
                     column += string_len_dwc(text)
 
@@ -1025,13 +1030,14 @@ class MsgView:
 
         return f"{title}: {status}".center(self.w)[: self.w]
 
-    def _style_attr(self, style: int, user: str, is_selected: bool) -> int:
+    @staticmethod
+    def _style_attr(style: int, name: int, is_selected: bool) -> int:
         if style & QUOTE:
             color = style >> QUOTE_COLOR_SHIFT
         elif style & TIME:
             color = cyan
         elif style & (NAME | GUTTER):
-            color = name_color(self.model, user)
+            color = name
         elif style & HEART:
             color = red
         elif style & FLAGS:
@@ -1132,8 +1138,8 @@ def chat_kind(chat: dict[str, Any]) -> str:
     return chat_type.value if chat_type else ""
 
 
-def name_color(model: Model, name: str, mine: bool = False) -> int:
-    if config.MY_COLOR is not None and (mine or model.is_my_name(name)):
+def name_color(name: str, mine: bool) -> int:
+    if mine and config.MY_COLOR is not None:
         return config.MY_COLOR
     return get_color_by_str(name)
 
