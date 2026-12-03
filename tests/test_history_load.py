@@ -110,6 +110,27 @@ class HistoryLoadTest(unittest.TestCase):
             model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
         thread.assert_not_called()
 
+    def test_render_skips_local_history_when_nothing_older(self) -> None:
+        history = FakeHistory(local=[3, 2, 1], server=[])
+        model, _ = model_with(history)
+        model.retry_at[5] = float("inf")
+        for _ in range(2):
+            model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
+        calls = len(history.calls)
+        for _ in range(3):
+            model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
+        self.assertEqual(len(history.calls), calls)
+        model.msgs.add_message(5, msg(4))
+        model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
+        self.assertGreater(len(history.calls), calls)
+
+    def test_render_skips_local_history_at_end_of_history(self) -> None:
+        history = FakeHistory(local=[3, 2, 1], server=[])
+        model, _ = model_with(history)
+        model.history_end.add(5)
+        model.fetch_msgs(0, page_size=10, msgs_left_scroll_threshold=2)
+        self.assertEqual(history.calls, [])
+
     def test_messages_arriving_during_wait_are_not_end_of_history(self) -> None:
         history = FakeHistory(local=[], server=[3, 2, 1])
         model, _ = model_with(history)

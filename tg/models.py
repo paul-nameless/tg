@@ -45,6 +45,7 @@ class Model:
         self.copied_msgs: tuple[int, list[int]] = (0, [])
         self.loading: set[int] = set()
         self.history_end: set[int] = set()
+        self.local_end: dict[int, int] = {}
         self.retry_at: dict[int, float] = {}
         self.on_msgs_loaded: Callable[[], None] = lambda: None
         self.msgs.on_loaded = lambda: self.on_msgs_loaded()
@@ -83,11 +84,20 @@ class Model:
         offset = max(msgs_left_scroll_threshold - msgs_left, 0)
         limit = offset + page_size
 
-        if chat_id in self.loading:
-            return self.msgs.local_msgs(chat_id, offset, limit)
-        msgs = self.msgs.fetch_msgs(
-            chat_id, offset=offset, limit=limit, only_local=True
-        )
+        known = len(self.msgs.msg_ids[chat_id])
+        if (
+            chat_id in self.loading
+            or chat_id in self.history_end
+            or self.local_end.get(chat_id) == known
+        ):
+            msgs = self.msgs.local_msgs(chat_id, offset, limit)
+        else:
+            msgs = self.msgs.fetch_msgs(
+                chat_id, offset=offset, limit=limit, only_local=True
+            )
+            grew = len(self.msgs.msg_ids[chat_id]) > known
+            if offset + limit > known and not grew:
+                self.local_end[chat_id] = known
         short = offset + limit > len(self.msgs.msg_ids[chat_id])
         waiting = time.monotonic() < self.retry_at.get(chat_id, 0)
         if short and chat_id not in self.history_end and not waiting:
