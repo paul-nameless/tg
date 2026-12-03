@@ -100,6 +100,8 @@ LIGHT_FG = {
 def themed_fg(fg: int) -> int:
     """In a light theme white text uses the terminal's own text color
     and the pale basic colors turn into darker shades of the same hue"""
+    if 8 <= fg < 16 and getattr(curses, "COLORS", 0) < 16:
+        fg -= 8
     if not LIGHT:
         return fg
     if fg in (white, 15):

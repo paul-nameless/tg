@@ -68,6 +68,14 @@ class ChatTypeColorTest(unittest.TestCase):
         with patch.object(config, "CHAT_TYPE_COLORS", {"bot": 30}):
             self.assertEqual(self.color(private, bot=True), 30)
 
+    def test_type_colors_none(self) -> None:
+        with (
+            patch.object(config, "CHAT_TYPE_COLORS", None),
+            patch.object(config, "MY_COLOR", None),
+        ):
+            group = self.color({"@type": "chatTypeBasicGroup"})
+        self.assertEqual(group, get_color_by_str("Title"))
+
     def test_no_type_colors_by_default(self) -> None:
         with (
             patch.object(config, "CHAT_TYPE_COLORS", {}),

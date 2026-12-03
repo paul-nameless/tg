@@ -31,6 +31,13 @@ class ThemeTest(unittest.TestCase):
         self.assertEqual(colors.themed_fg(colors.white), colors.white)
         self.assertEqual(colors.themed(236), 236)
 
+    def test_bright_colors_on_eight_color_terminal(self) -> None:
+        with patch.object(curses, "COLORS", 8, create=True):
+            self.assertEqual(colors.themed_fg(12), 4)
+            self.assertEqual(colors.themed_fg(3), 3)
+        with patch.object(curses, "COLORS", 256, create=True):
+            self.assertEqual(colors.themed_fg(12), 12)
+
     def test_light_background_reply(self) -> None:
         self.assertTrue(is_light(b"\x1b]11;rgb:fafa/f4f4/eded\x1b\\"))
         self.assertFalse(is_light(b"\x1b]11;rgb:19/17/24\x07"))

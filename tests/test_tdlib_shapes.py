@@ -140,6 +140,20 @@ class ChatSenderTest(unittest.TestCase):
         self.assertEqual(m.users.get_user_label(-200), "Linked")
         tg.get_chat.assert_called_once_with(-200)
 
+    def test_timed_out_sender_chat_is_not_asked_again(self) -> None:
+        m = model(user("Bob"))
+        tg = MagicMock()
+        tg.get_chat.return_value.wait.side_effect = TimeoutError
+        m.chats.tg = tg
+        self.assertEqual(m.users.get_user_label(-300), "<Unknown>")
+        self.assertEqual(m.users.get_user_label(-300), "<Unknown>")
+        tg.get_chat.assert_called_once()
+        m.chats.chats = [{"id": -300, "title": "Later"}]
+        self.assertEqual(m.users.get_user_label(-300), "Later")
+
+    def test_sender_without_id(self) -> None:
+        self.assertEqual(model(user("Bob")).users.get_user_label(None), "")  # ty: ignore[invalid-argument-type]
+
 
 if __name__ == "__main__":
     unittest.main()

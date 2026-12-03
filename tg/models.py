@@ -567,7 +567,7 @@ class ChatModel:
             try:
                 result.wait(timeout=LOCAL_TIMEOUT)
             except TimeoutError:
-                return ""
+                log.warning("getChat of chat %s timed out", chat_id)
             self.other_titles[chat_id] = result_update(result).get("title", "")
         return self.other_titles[chat_id]
 
@@ -1010,7 +1010,7 @@ class UserModel:
         return self.contacts
 
     def get_user_label(self, user_id: int) -> str:
-        if user_id == 0:
+        if not user_id:
             return ""
         if user_id < 0:
             return self.chat_title(user_id)[:20] or "<Unknown>"

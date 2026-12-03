@@ -529,9 +529,10 @@ class ChatView:
     def _title_attr(self, chat: dict[str, Any], title: str, is_selected: bool) -> int:
         mine = self.model.is_me(chat["id"])
         kind = chat_kind(chat)
-        if kind == "private" and "bot" in config.CHAT_TYPE_COLORS:
+        type_colors = config.CHAT_TYPE_COLORS or {}
+        if kind == "private" and "bot" in type_colors:
             kind = "bot" if self.model.users.is_bot(chat["id"]) else kind
-        color = config.CHAT_TYPE_COLORS.get(kind)
+        color = type_colors.get(kind)
         if color is None or (mine and config.MY_COLOR is not None):
             color = name_color(self.model, title, mine)
         attr = selected_color(color, is_selected)
