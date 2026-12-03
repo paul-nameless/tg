@@ -1030,7 +1030,13 @@ class Controller:
             self.model.current_chat, page_size - MSGS_LEFT_SCROLL_THRESHOLD
         )
         title = self.model.chats.title
-        if unread := self.tg.unread_chat_count:
+        unread = self.tg.unread_chat_count
+        self.view.set_title(
+            config.TERMINAL_TITLE_UNREAD.format(unread=unread)
+            if unread
+            else config.TERMINAL_TITLE or ""
+        )
+        if unread:
             full = f"{title} ({unread} unread)"
             title = full if len(full) < self.view.chats.w else f"{title} ({unread})"
         self.view.chats.draw(selected_chat, chats, title)

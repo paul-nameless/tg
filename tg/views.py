@@ -311,6 +311,13 @@ class View:
         self.status = status_view
         self.max_read = 2048
         self.resize_handler = self.resize
+        self.title = ""
+
+    def set_title(self, title: str) -> None:
+        if not config.TERMINAL_TITLE or title == self.title:
+            return
+        self.title = title
+        os.write(sys.stdout.fileno(), f"\x1b]2;{title}\x07".encode())
 
     @staticmethod
     def draw_stamps() -> None:

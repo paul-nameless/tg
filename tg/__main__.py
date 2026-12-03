@@ -69,7 +69,15 @@ def run_tui() -> None:
     utils.EMOJI_CLUSTERS, light = utils.probe_terminal()
     colors.LIGHT = bool(light)
 
-    wrapper(partial(run, tg))
+    if config.TERMINAL_TITLE:
+        sys.stdout.write("\x1b[22;0t")
+        sys.stdout.flush()
+    try:
+        wrapper(partial(run, tg))
+    finally:
+        if config.TERMINAL_TITLE:
+            sys.stdout.write("\x1b[23;0t")
+            sys.stdout.flush()
 
 
 def main() -> None:

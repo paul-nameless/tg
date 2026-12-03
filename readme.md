@@ -225,6 +225,10 @@ TODAY_LABEL = "Today"  # e.g. "Hoy", "Сегодня"
 # title of the chat with yourself
 SAVED_MESSAGES = "Saved Messages"
 
+# terminal title, None leaves it alone; {unread} is the number of unread chats
+TERMINAL_TITLE = "tg"
+TERMINAL_TITLE_UNREAD = "tg • {unread}"
+
 # show the chat list next to messages, toggle with z
 CHAT_LIST_IN_MSGS = True
 

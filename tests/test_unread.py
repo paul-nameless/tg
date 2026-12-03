@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 from tg.controllers import Controller
 from tg.tdlib import Tdlib
 from tg.update_handlers import update_unread_chat_count
+from tg.views import View
 
 
 def controller_with(mocks: MagicMock) -> Controller:
@@ -29,7 +30,7 @@ class UnreadCountTest(unittest.TestCase):
             update_unread_chat_count(controller, {"chat_list": {"@type": chat_list}})
             self.assertEqual(controller.render_chats.call_count, renders)
 
-    def title(self, unread: int, width: int = 40) -> str:
+    def render(self, unread: int, width: int = 40) -> MagicMock:
         mocks = MagicMock()
         mocks.view.chats.page_size.return_value = 9
         mocks.view.chats.w = width
@@ -37,12 +38,40 @@ class UnreadCountTest(unittest.TestCase):
         mocks.model.chats.title = "Chats"
         mocks.tg.unread_chat_count = unread
         controller_with(mocks)._render_chats()
-        return mocks.view.chats.draw.call_args.args[2]
+        return mocks
+
+    def title(self, unread: int, width: int = 40) -> str:
+        return self.render(unread, width).view.chats.draw.call_args.args[2]
 
     def test_title_shows_unread_chats(self) -> None:
         self.assertEqual(self.title(10), "Chats (10 unread)")
         self.assertEqual(self.title(0), "Chats")
         self.assertEqual(self.title(10, width=16), "Chats (10)")
+
+    def test_terminal_title_shows_unread_chats(self) -> None:
+        for unread, title in ((3, "tg • 3"), (0, "tg")):
+            self.render(unread).view.set_title.assert_called_once_with(title)
+
+
+class TerminalTitleTest(unittest.TestCase):
+    def test_writes_only_changed_title(self) -> None:
+        view = View.__new__(View)
+        view.title = ""
+        with patch("tg.views.os.write") as write:
+            for title in ("tg (2)", "tg (2)", "tg"):
+                view.set_title(title)
+        sent = [call.args[1] for call in write.call_args_list]
+        self.assertEqual(sent, [b"\x1b]2;tg (2)\x07", b"\x1b]2;tg\x07"])
+
+    def test_disabled_writes_nothing(self) -> None:
+        view = View.__new__(View)
+        view.title = ""
+        with (
+            patch("tg.views.config.TERMINAL_TITLE", None),
+            patch("tg.views.os.write") as write,
+        ):
+            view.set_title("tg (2)")
+        write.assert_not_called()
 
 
 class OpenChatTest(unittest.TestCase):
