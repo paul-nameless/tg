@@ -324,3 +324,28 @@ class CollectTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CollectOnceTest(unittest.TestCase):
+    def test_each_message_laid_out_once(self) -> None:
+        view = MsgView.__new__(MsgView)
+        view.h, view.w = 20, 60
+        view.model = MagicMock()
+        view.model.users.get_user_label.side_effect = lambda s: f"U{s}"
+        view._get_flags = lambda msg_proxy: ""
+        msgs = []
+        for i in range(30):
+            msg = text_msg("word " * 40).msg
+            msg["id"] = i
+            msgs.append((i, msg))
+        calls: list[int] = []
+        rows = view._msg_rows
+
+        def counted(msg_proxy: MsgProxy, is_selected: bool) -> Any:
+            calls.append(msg_proxy.msg_id)
+            return rows(msg_proxy, is_selected)
+
+        view._msg_rows = counted
+        items = view._collect_msgs_to_draw(20, msgs, 0)
+        self.assertTrue(any(selected for _, selected, _, _ in items))
+        self.assertEqual(len(calls), len(set(calls)))

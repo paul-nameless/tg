@@ -877,6 +877,7 @@ class MsgView:
         screen_overflow = False
         today = date.today()
         proxies = [MsgProxy(msg) for _, msg in msgs]
+        rendered: dict[int, tuple[list[Line], str]] = {}
         for ignore_before in range(len(msgs)):
             if selected_item_idx is not None:
                 break
@@ -905,7 +906,9 @@ class MsgView:
                     or older.date.date() != day
                     or older.sender_id != msg_proxy.sender_id
                 )
-                body, user = self._msg_rows(msg_proxy, is_selected_msg)
+                if pos not in rendered:
+                    rendered[pos] = self._msg_rows(msg_proxy, is_selected_msg)
+                body, user = rendered[pos]
                 name_row = self._name_row(user)
                 rows = [name_row] + body if show_name and name_row else body
                 if line_num - len(rows) < 1:
