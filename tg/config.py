@@ -7,6 +7,7 @@ import importlib.resources
 import os
 import platform
 import runpy
+import shutil
 
 from tg import keymaps
 
@@ -99,7 +100,14 @@ CHAT_TYPE_COLORS: dict[str, int] = {"group": 13, "channel": 11, "secret": 9, "bo
 
 KEEP_MEDIA = 7
 
-FILE_PICKER_CMD = "ranger --choosefile={file_path}"
+_file_pickers = {
+    "yazi": "yazi --chooser-file={file_path}",
+    "ranger": "ranger --choosefiles={file_path}",
+    "nnn": "nnn -p {file_path}",
+}
+FILE_PICKER_CMD: str | None = next(
+    (cmd for name, cmd in _file_pickers.items() if shutil.which(name)), None
+)
 
 DOWNLOAD_DIR = os.path.expanduser("~/Downloads/")
 

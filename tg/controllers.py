@@ -12,8 +12,6 @@ from threading import Thread
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
 
-from telegram.utils import AsyncResult
-
 from tg import config
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.models import Model
@@ -69,6 +67,14 @@ HELP_KEY_NAMES = {" ": "<Space>", "^@": "<C-Space>", "^J": "<Enter>", "^[": "<Es
 
 chat_handler: dict[str, HandlerType] = {}
 msg_handler: dict[str, HandlerType] = {}
+
+
+def key_hint(handlers: dict[str, HandlerType], prefix: str) -> str:
+    return "  ".join(
+        f"{key[len(prefix) :]} {fun.__name__.replace('_', ' ')}"
+        for key, fun in handlers.items()
+        if key.startswith(prefix) and key != prefix
+    )
 
 
 def bind(
@@ -216,12 +222,6 @@ class Controller:
         _help = self.format_help(msg_handler)
         with suspend(self.view) as s:
             s.run_with_input(config.VIEW_TEXT_CMD, _help)
-
-    @bind(chat_handler, ["bp"])
-    @bind(msg_handler, ["bp"])
-    def breakpoint(self) -> None:
-        with suspend(self.view):
-            breakpoint()  # noqa: T100
 
     @bind(chat_handler, ["q"])
     @bind(msg_handler, ["q"])
@@ -422,70 +422,84 @@ class Controller:
             return self.present_error("Can't delete msg(s)")
         self.present_info("Message deleted")
 
-    @bind(msg_handler, ["S"])
-    def choose_and_send_file(self) -> None:
-        """Call file picker and send chosen file based on mimetype"""
-        chat_id = self.model.chats.id_by_index(self.model.current_chat)
-        file_path = None
-        if not chat_id:
-            return self.present_error("No chat selected")
+    def pick_files(self) -> list[str]:
+        if not config.FILE_PICKER_CMD:
+            path = self.view.status.get_input("File path: ")
+            return [os.path.expanduser(path)] if path else []
         try:
             with NamedTemporaryFile("w") as f, suspend(self.view) as s:
-                s.call(config.FILE_PICKER_CMD.format(file_path=f.name))
-                with open(f.name) as input_file:
-                    file_path = input_file.read().strip()
+                s.call(config.FILE_PICKER_CMD.format(file_path=shlex.quote(f.name)))
+                with open(f.name) as chosen:
+                    lines = chosen.read().split("\n")
         except FileNotFoundError:
-            pass
-        if not file_path or not os.path.isfile(file_path):
-            return self.present_error("No file was selected")
+            return []
+        return [line for line in lines if line.strip()]
+
+    def chosen_files(self) -> list[str]:
+        paths = self.pick_files()
+        if not paths:
+            self.present_info("No file was selected")
+            return []
+        if missing := [path for path in paths if not os.path.isfile(path)]:
+            self.present_error(f"Not a file: {missing[0]}")
+            return []
+        return paths
+
+    @bind(msg_handler, ["S"])
+    def choose_and_send_file(self) -> None:
+        """Pick files and send them based on mimetype"""
+        chat_id = self.model.chats.id_by_index(self.model.current_chat)
+        if not chat_id:
+            return self.present_error("No chat selected")
+        paths = self.chosen_files()
+        if not paths:
+            return
         mime_map = {
             "animation": self.tg.send_animation,
             "image": self.tg.send_photo,
             "audio": self.tg.send_audio,
             "video": self._send_video,
         }
-        mime = get_mime(file_path)
-        if mime in ("image", "video", "animation"):
-            resp = self.view.status.get_input(f"Upload <{file_path}> compressed?[Y/n]")
+        mimes = [get_mime(path) for path in paths]
+        compress = True
+        if any(mime in ("image", "video", "animation") for mime in mimes):
+            name = (
+                os.path.basename(paths[0]) if len(paths) == 1 else f"{len(paths)} files"
+            )
+            resp = self.view.status.get_input(f"Upload <{name}> compressed?[Y/n]")
             self.render_status()
             if resp is None:
                 return self.present_info("Uploading cancelled")
-            if not is_yes(resp):
+            compress = is_yes(resp)
+        for path, mime in zip(paths, mimes):
+            if not compress and mime in ("image", "video", "animation"):
                 mime = ""
-
-        fun = mime_map.get(mime, self.tg.send_doc)
-        fun(file_path, chat_id)
+            mime_map.get(mime, self.tg.send_doc)(path, chat_id)
 
     @bind(msg_handler, ["sd"])
     def send_document(self) -> None:
-        """Enter file path and send uncompressed"""
+        """Pick files and send uncompressed"""
         self.send_file(self.tg.send_doc)
 
     @bind(msg_handler, ["sp"])
     def send_picture(self) -> None:
-        """Enter file path and send compressed image"""
+        """Pick files and send compressed image"""
         self.send_file(self.tg.send_photo)
 
     @bind(msg_handler, ["sa"])
     def send_audio(self) -> None:
-        """Enter file path and send as audio"""
+        """Pick files and send as audio"""
         self.send_file(self.tg.send_audio)
 
     @bind(msg_handler, ["sn"])
     def send_animation(self) -> None:
-        """Enter file path and send as animation"""
+        """Pick files and send as animation"""
         self.send_file(self.tg.send_animation)
 
     @bind(msg_handler, ["sv"])
     def send_video(self) -> None:
-        """Enter file path and send compressed video"""
-        file_path = self.view.status.get_input()
-        if not file_path or not os.path.isfile(file_path):
-            return
-        chat_id = self.model.chats.id_by_index(self.model.current_chat)
-        if not chat_id:
-            return
-        self._send_video(file_path, chat_id)
+        """Pick files and send compressed video"""
+        self.send_file(self._send_video)
 
     def _send_video(self, file_path: str, chat_id: int) -> None:
         width, height = get_video_resolution(file_path)
@@ -494,18 +508,18 @@ class Controller:
 
     def send_file(
         self,
-        send_file_fun: Callable[[str, int], AsyncResult],
+        send_file_fun: Callable[[str, int], object],
     ) -> None:
-        _input = self.view.status.get_input()
-        if _input is None:
-            return
-        file_path = os.path.expanduser(_input)
-        if not file_path or not os.path.isfile(file_path):
-            return self.present_info("Given path to file does not exist")
-
-        if chat_id := self.model.chats.id_by_index(self.model.current_chat):
-            send_file_fun(file_path, chat_id)
-            self.present_info("File sent")
+        chat_id = self.model.chats.id_by_index(self.model.current_chat)
+        if not chat_id:
+            return self.present_error("No chat selected")
+        paths = self.chosen_files()
+        for path in paths:
+            send_file_fun(path, chat_id)
+        if paths:
+            self.present_info(
+                "File sent" if len(paths) == 1 else f"{len(paths)} files sent"
+            )
 
     @bind(msg_handler, ["v"])
     def record_voice(self) -> None:
@@ -723,6 +737,22 @@ class Controller:
             action()
         self.render_player()
 
+    def show_key_hint(self, handlers: dict[str, HandlerType], prefix: str) -> None:
+        hint = key_hint(handlers, prefix)
+        if hint:
+            self.menu_open = True
+            self.queue.put(partial(self._draw_key_hint, hint))
+
+    def _draw_key_hint(self, hint: str) -> None:
+        self.status_until = 0
+        self.view.status.draw(hint)
+
+    def _clear_key_hint(self) -> None:
+        if self.view.status.busy or time.monotonic() < self.status_until:
+            return
+        self.view.status.draw()
+        self._draw_player()
+
     def stop_player(self) -> None:
         self.pending_play = None
         self.player.stop()
@@ -889,7 +919,7 @@ class Controller:
             with open(tmp.name) as f:
                 return [int(line.split()[0]) for line in f]
 
-    @bind(chat_handler, ["ns"])
+    @bind(chat_handler, ["Cs"])
     def new_secret(self) -> None:
         """Create new secret chat"""
         user_ids = self._get_user_ids()
@@ -897,7 +927,7 @@ class Controller:
             return
         self.tg.create_new_secret_chat(user_ids[0])
 
-    @bind(chat_handler, ["ng"])
+    @bind(chat_handler, ["Cg"])
     def new_group(self) -> None:
         """Create new group"""
         user_ids = self._get_user_ids(is_multiple=True)
@@ -1128,7 +1158,12 @@ class Controller:
 
         while True:
             try:
-                repeat_factor, keys = self.view.get_keys()
+                repeat_factor, keys = self.view.get_keys(
+                    partial(self.show_key_hint, handlers)
+                )
+                if self.menu_open:
+                    self.menu_open = False
+                    self.queue.put(self._clear_key_hint)
                 fun = handlers.get(keys, lambda *_: None)
                 res = fun(self, repeat_factor)
                 if res == "QUIT" or res == "BACK":

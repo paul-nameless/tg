@@ -17,20 +17,23 @@ More in [Command line and agents](#command-line-and-agents).
 
 ## Features
 
-- [X] command and skill to use with agents (current limitation, tui should be closed)
-- [X] view mediafiles: photo, video, voice/video notes, documents
-- [X] ability to send pictures, documents, audio, video
-- [X] reply, edit, forward, delete, send messages
-- [X] stickers
-- [X] notifications
-- [X] record and send voice msgs
-- [X] auto download files
-- [X] toggle chats: pin/unpin, mark as read/unread, mute/unmute
-- [X] message history
-- [X] list contacts
-- [X] show user status
-- [X] secret chats
-
+- background player for voice msgs and music: starts while still downloading, next/prev, seek, speed (voice speed is remembered, 1.5× by default)
+- record and send voice msgs from your default mic
+- attach files with yazi, ranger or nnn: pictures, documents, audio, video, several at once
+- secret chats and new groups
+- reactions: shown under msgs, react with `+`, notified when someone reacts to yours
+- bot buttons: press them with `x`
+- reply, edit, forward, delete, send messages, write long ones in vim
+- view media: photos, videos, voice/video notes, documents, stickers, polls, link previews
+- mouse: click a chat to open it, scroll with the wheel
+- Nerd Font or emoji icons for message kinds and chat flags, chat names colored by type (group, channel, secret, bot)
+- notifications, unread count in the terminal title
+- pin/unpin, mark as read/unread, mute/unmute chats, find a chat by name with fzf
+- contacts, user status and info
+- command line and agent skill: unread, history, search, download, send (close the TUI first)
+- vim keys that also work in the Russian layout (Ukrainian with `KEY_ALIASES`)
+- QR code login
+- hooks, e.g. to transcribe voice msgs
 
 ## Requirements
 
@@ -49,7 +52,7 @@ To use tg, you'll need to have the following installed:
   ```ini
   image/webp; mpv %s
   ```
-- [ranger](https://github.com/ranger/ranger), [nnn](https://github.com/jarun/nnn) - can be used to choose file when sending, customizable with `FILE_PICKER_CMD`
+- [yazi](https://github.com/sxyazi/yazi), [ranger](https://github.com/ranger/ranger), [nnn](https://github.com/jarun/nnn) - choose files to send (the first one installed is used, otherwise you type a path), customizable with `FILE_PICKER_CMD`
 - [fzf](https://github.com/junegunn/fzf) - to create groups and secret chats (used for single and multiple user selection)
 - [arabic-reshaper](https://github.com/mpcabd/python-arabic-reshaper), [python-bidi](https://github.com/MeirKriheli/python-bidi) - to render Arabic/Persian text in terminals without native BiDi support: `pip install "tg[rtl]"` and set `RTL_RESHAPE = True` in config. Leave it off if your terminal already handles BiDi, otherwise text gets reversed twice.
 
@@ -219,7 +222,8 @@ CHAT_TYPE_COLORS = {"group": 13, "channel": 11, "secret": 9, "bot": 14}
 # Values: N days, None (never)
 KEEP_MEDIA = 7
 
-FILE_PICKER_CMD = "ranger --choosefile={file_path}"
+FILE_PICKER_CMD = "yazi --chooser-file={file_path}"
+# FILE_PICKER_CMD = "ranger --choosefiles={file_path}"
 # FILE_PICKER_CMD = "nnn -p {file_path}"
 
 MAILCAP_FILE = os.path.expanduser("~/.config/mailcap")
@@ -319,8 +323,8 @@ Press `?` in the chats or msgs pane to see all keys. To add key aliases, set `KE
 - `r`: read current chat and the reactions to your msgs in it (opening a chat reads its reactions too)
 - `c`: show list of contacts
 - `dd`: delete chat or remove history
-- `ng`: create new group chat
-- `ns`: create new secret chat
+- `Cg`: create new group chat
+- `Cs`: create new secret chat
 - `/`: search in chats
 - `f`: find a loaded chat by name in `fzf` and go to it (also works in msgs)
 - `?`: show help

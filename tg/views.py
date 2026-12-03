@@ -6,6 +6,7 @@ import re
 import sys
 import unicodedata
 from _curses import window
+from collections.abc import Callable
 from datetime import date, datetime
 from itertools import groupby
 from typing import Any, cast
@@ -120,9 +121,8 @@ MULTICHAR_KEYBINDINGS = (
     "sa",
     "sv",
     "sn",
-    "ns",
-    "ng",
-    "bp",
+    "Cs",
+    "Cg",
 )
 
 
@@ -342,7 +342,9 @@ class View:
             return SPECIAL_KEYS.get(ch, "UNKNOWN")
         return config.KEY_ALIASES.get(key_name(ch), key_name(ch))
 
-    def get_keys(self) -> tuple[int, str]:
+    def get_keys(
+        self, on_prefix: Callable[[str], None] | None = None
+    ) -> tuple[int, str]:
         keys = repeat_factor = ""
 
         for _ in range(MAX_KEYBINDING_LENGTH):
@@ -366,6 +368,8 @@ class View:
             # if match found or there are not any shortcut matches at all
             if all(p == keys or not p.startswith(keys) for p in MULTICHAR_KEYBINDINGS):
                 break
+            if on_prefix:
+                on_prefix(keys)
 
         return cast(int, num(repeat_factor, default=1)), keys or "UNKNOWN"
 

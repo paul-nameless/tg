@@ -5,7 +5,7 @@ from typing import Any
 from unittest import mock
 
 from tg import config
-from tg.controllers import Controller, chat_handler, msg_handler
+from tg.controllers import Controller, chat_handler, key_hint, msg_handler
 from tg.keymaps import RU, UK
 from tg.utils import is_no, is_yes
 from tg.views import SPECIAL_KEYS, View
@@ -56,6 +56,20 @@ class GetKeysTest(unittest.TestCase):
     def test_repeat_factor_and_multichar(self) -> None:
         self.assertEqual(read_keys("1", "2", "j"), (12, "j"))
         self.assertEqual(read_keys("d", "d"), (1, "dd"))
+
+    def test_prefix_reports_partial_keys(self) -> None:
+        view = View.__new__(View)
+        view.stdscr = mock.Mock()
+        view.stdscr.get_wch.side_effect = ["s", "d"]
+        seen: list[str] = []
+        self.assertEqual(view.get_keys(seen.append), (1, "sd"))
+        self.assertEqual(seen, ["s"])
+
+    def test_key_hint_lists_next_keys(self) -> None:
+        self.assertEqual(key_hint(msg_handler, "d"), "d delete msgs")
+        self.assertEqual(key_hint(chat_handler, "C"), "s new secret  g new group")
+        self.assertIn("p send picture", key_hint(msg_handler, "s"))
+        self.assertEqual(key_hint(msg_handler, "j"), "")
 
     def test_special_keys(self) -> None:
         self.assertEqual(read_keys(curses.KEY_DOWN), (1, "<Down>"))

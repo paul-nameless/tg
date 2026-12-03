@@ -514,6 +514,9 @@ class suspend:
         curses.doupdate()
         self.view.draw_stamps()
         mouse(True)
+        title, self.view.title = self.view.title, ""
+        if title:
+            self.view.set_title(title)
 
 
 def set_shorter_esc_delay(delay: int = 25) -> None:
