@@ -865,7 +865,9 @@ class UserModel:
             user["status"] = status
 
     def update_user(self, user: dict[str, Any]) -> None:
-        self.users.setdefault(user["id"], {}).update(user)
+        if full_info := self.users.get(user["id"], {}).get("full_info"):
+            user = {**user, "full_info": full_info}
+        self.users[user["id"]] = user
         self.not_found.discard(user["id"])
 
     def get_status(self, user_id: int) -> str:

@@ -89,10 +89,13 @@ class InfoTest(unittest.TestCase):
 class UserCacheTest(unittest.TestCase):
     def test_update_user_merges_and_clears_not_found(self) -> None:
         m = model(user("Bob"))
-        m.users.users[BOB] = {"full_info": {"bio": "x"}}
+        m.users.users[BOB] = {"full_info": {"bio": "x"}, "usernames": ["bob"]}
         m.users.not_found.add(BOB)
-        m.users.update_user(user("Robert"))
+        renamed = user("Robert")
+        del renamed["usernames"]
+        m.users.update_user(renamed)
         self.assertEqual(m.users.get_user(BOB)["first_name"], "Robert")
+        self.assertNotIn("usernames", m.users.users[BOB])
         self.assertEqual(m.users.users[BOB]["full_info"], {"bio": "x"})
 
     def test_status_of_unknown_user_does_not_fetch(self) -> None:
