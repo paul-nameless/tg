@@ -122,5 +122,24 @@ class UserCacheTest(unittest.TestCase):
         view.model.users.is_online.assert_not_called()
 
 
+class ChatSenderTest(unittest.TestCase):
+    def test_channel_post_sender_is_channel_title(self) -> None:
+        m = model(user("Bob"))
+        tg = MagicMock()
+        m.users.tg = tg
+        m.chats.chats = [{"id": CHAT, "title": "addmeto"}]
+        self.assertEqual(m.users.get_user_label(CHAT), "addmeto")
+        tg.get_user.assert_not_called()
+
+    def test_sender_chat_outside_the_list_is_fetched_once(self) -> None:
+        m = model(user("Bob"))
+        tg = MagicMock()
+        tg.get_chat.return_value = result({"id": -200, "title": "Linked"})
+        m.chats.tg = tg
+        self.assertEqual(m.users.get_user_label(-200), "Linked")
+        self.assertEqual(m.users.get_user_label(-200), "Linked")
+        tg.get_chat.assert_called_once_with(-200)
+
+
 if __name__ == "__main__":
     unittest.main()

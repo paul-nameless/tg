@@ -53,6 +53,7 @@ class Model:
         self.retry_at: dict[int, float] = {}
         self.on_msgs_loaded: Callable[[], None] = lambda: None
         self.msgs.on_loaded = lambda: self.on_msgs_loaded()
+        self.users.chat_title = self.chats.title_of
 
     def get_me(self) -> dict[str, Any]:
         return self.users.get_me()
@@ -463,6 +464,7 @@ class ChatModel:
         self.tg = tg
         self.chats: list[dict[str, Any]] = []
         self.inactive_chats: dict[int, dict[str, Any]] = {}
+        self.other_titles: dict[int, str] = {}
         self.chat_ids: set[int] = set()
         self.have_full_chat_list = False
         self.chats_limit = 0
@@ -553,6 +555,21 @@ class ChatModel:
             key=lambda it: (int(it["order"]), it["id"]),
             reverse=True,
         )
+
+    def title_of(self, chat_id: int) -> str:
+        for chat in self.chats:
+            if chat["id"] == chat_id:
+                return chat["title"]
+        if chat := self.inactive_chats.get(chat_id):
+            return chat["title"]
+        if chat_id not in self.other_titles:
+            result = self.tg.get_chat(chat_id)
+            try:
+                result.wait(timeout=LOCAL_TIMEOUT)
+            except TimeoutError:
+                return ""
+            self.other_titles[chat_id] = result_update(result).get("title", "")
+        return self.other_titles[chat_id]
 
     def update_chat(self, chat_id: int, **updates: Any) -> bool:
         for i, chat in enumerate(self.chats):
@@ -842,6 +859,7 @@ class UserModel:
         self.actions: dict[int, dict] = {}
         self.not_found: set[int] = set()
         self.contacts: dict[str, Any] = {}
+        self.chat_title: Callable[[int], str] = lambda chat_id: ""
 
     def get_me(self) -> dict[str, Any]:
         if self.me:
@@ -994,6 +1012,8 @@ class UserModel:
     def get_user_label(self, user_id: int) -> str:
         if user_id == 0:
             return ""
+        if user_id < 0:
+            return self.chat_title(user_id)[:20] or "<Unknown>"
         user = self.get_user(user_id)
         if user.get("first_name") and user.get("last_name"):
             return f"{user['first_name']} {user['last_name']}"[:20]
