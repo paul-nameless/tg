@@ -56,7 +56,7 @@ if _os_name == _linux:
     VOICE_RECORD_CMD = "ffmpeg -f alsa -i hw:0 -c:a libopus -b:a 32k {file_path}"
 else:
     VOICE_RECORD_CMD = (
-        "ffmpeg -f avfoundation -i ':0' -c:a libopus -b:a 32k {file_path}"
+        "ffmpeg -f avfoundation -i ':default' -c:a libopus -b:a 32k {file_path}"
     )
 
 # TODO: use mailcap instead of editor

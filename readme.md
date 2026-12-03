@@ -165,7 +165,9 @@ NOTIFY_CMD = "terminal-notifier -title {title} -subtitle {subtitle} -message {ms
 # You can use your own voice recording cmd but it's better to use default one.
 # The voice note must be encoded with the Opus codec, and stored inside an OGG
 # container. Voice notes can have only a single audio channel.
-VOICE_RECORD_CMD = "ffmpeg -f avfoundation -i ':0' -c:a libopus -b:a 32k {file_path}"
+VOICE_RECORD_CMD = (
+    "ffmpeg -f avfoundation -i ':default' -c:a libopus -b:a 32k {file_path}"
+)
 
 # Chat and message flags and the icon left of media messages default to plain
 # Unicode and emoji (all listed in tg/icons.py). Override any of them, e.g.
