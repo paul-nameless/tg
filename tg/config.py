@@ -88,9 +88,9 @@ ICON_PATH = os.path.join(os.path.dirname(__file__), "resources", "tg.png")
 
 URL_VIEW = "urlview"
 
-USERS_COLORS = tuple(range(2, 16))
-MY_COLOR: int | None = None
-CHAT_TYPE_COLORS: dict[str, int] = {}
+USERS_COLORS: tuple[int, ...] | None = None
+MY_COLOR: int | None = 10
+CHAT_TYPE_COLORS: dict[str, int] = {"group": 13, "channel": 11, "secret": 9, "bot": 14}
 
 KEEP_MEDIA = 7
 

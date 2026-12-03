@@ -519,10 +519,13 @@ def pretty_ts(ts: int) -> str:
     return f"{int(day_diff / 365)} years ago"
 
 
+NAME_COLOR = 12
+
+
 @lru_cache(maxsize=256)
 def get_color_by_str(user: str) -> int:
-    index = int(hashlib.sha1(user.encode()).hexdigest(), 16) % len(config.USERS_COLORS)
-    return config.USERS_COLORS[index]
+    palette = config.USERS_COLORS or (NAME_COLOR,)
+    return palette[int(hashlib.sha1(user.encode()).hexdigest(), 16) % len(palette)]
 
 
 def cleanup_cache() -> None:

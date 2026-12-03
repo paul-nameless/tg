@@ -3,7 +3,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from tg import config
-from tg.utils import get_color_by_str
+from tg.utils import NAME_COLOR, get_color_by_str
 from tg.views import ChatView, name_color
 
 
@@ -19,6 +19,12 @@ class NameColorTest(unittest.TestCase):
         with patch.object(config, "MY_COLOR", None):
             self.assertEqual(name_color(m, "Paul"), get_color_by_str("Paul"))
         m.is_my_name.assert_not_called()
+
+    def test_one_name_color_without_users_colors(self) -> None:
+        get_color_by_str.cache_clear()
+        with patch.object(config, "USERS_COLORS", None):
+            self.assertEqual({get_color_by_str(n) for n in "abcdef"}, {NAME_COLOR})
+        get_color_by_str.cache_clear()
 
     def test_my_color_for_me_only(self) -> None:
         m = model("Paul")

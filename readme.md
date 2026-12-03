@@ -195,25 +195,23 @@ MSG_FLAGS = {
 # use this app to open url when there are multiple
 URL_VIEW = "urlview"
 
-# Specifies range of colors to use for drawing users with
-# different colors
-# this one uses base 16 colors which should look good by default
-USERS_COLORS = tuple(range(2, 16))
+# colors for people's names; None draws every name in one color (blue),
+# a tuple picks a color per person by their name
+USERS_COLORS = None
+
+# rainbow names with the base 16 colors
+# USERS_COLORS = tuple(range(2, 16))
 
 # to use 256 colors, set range appropriately
 # though 233 looks better, because last colors are black and gray
 # USERS_COLORS = tuple(range(233))
 
-# to make one color for all users
-# USERS_COLORS = (4,)
-
 # color for your own name and Saved Messages, None colors it like others
-MY_COLOR = None
+MY_COLOR = 10
 
 # chat list title colors by chat type: "group", "channel", "secret", "bot",
 # "private"; types left out use the name colors above
-# CHAT_TYPE_COLORS = {"group": 90, "channel": 130, "secret": 124, "bot": 30}
-CHAT_TYPE_COLORS = {}
+CHAT_TYPE_COLORS = {"group": 13, "channel": 11, "secret": 9, "bot": 14}
 
 # cleanup cache
 # Values: N days, None (never)
