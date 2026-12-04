@@ -128,6 +128,9 @@ MULTICHAR_KEYBINDINGS = (
 
 
 WHEEL_KEYS = {64: "<Up>", 65: "<Down>"}
+SCHEME_REPORT = "[?997;"
+BACKGROUND_REPORT = "]11;"
+TERMINAL_REPORTS = ((SCHEME_REPORT, ("n",)), (BACKGROUND_REPORT, ("\x07", "\x1b\\")))
 SPECIAL_KEYS = {
     curses.KEY_DOWN: "<Down>",
     curses.KEY_UP: "<Up>",
@@ -297,6 +300,10 @@ class View:
         get_color(white, -1)
 
         utils.mouse(True)
+        utils.theme_reports(True)
+        self.on_scheme_change: Callable[[], None] = lambda: None
+        self.on_background: Callable[[bool], None] = lambda _: None
+        status_view.on_report = self.handle_report
         self.mouse = (-1, -1)
         self.stdscr = stdscr
         self.chats = chat_view
@@ -337,11 +344,27 @@ class View:
             self.mouse = position
         return key
 
+    def handle_report(self, report: tuple[str, str]) -> None:
+        kind, body = report
+        if kind == SCHEME_REPORT:
+            self.on_scheme_change()
+        elif (light := utils.is_light(f"{kind}{body}".encode())) is not None:
+            self.on_background(light)
+
+    def _terminal_report(self) -> bool:
+        report = read_terminal_report(self.stdscr)
+        if report is not None:
+            self.handle_report(report)
+        return report is not None
+
     def get_key(self) -> str:
-        try:
-            ch = self.stdscr.get_wch()
-        except curses.error:
-            return "UNKNOWN"
+        while True:
+            try:
+                ch = self.stdscr.get_wch()
+            except curses.error:
+                return "UNKNOWN"
+            if ch != "\x1b" or not self._terminal_report():
+                break
         if ch == "\x1b" and (mouse := self._mouse_event("[<")):
             return mouse
         if ch == curses.KEY_MOUSE:
@@ -354,8 +377,9 @@ class View:
         self, on_prefix: Callable[[str], None] | None = None
     ) -> tuple[int, str]:
         keys = repeat_factor = ""
+        reads = 0
 
-        for _ in range(MAX_KEYBINDING_LENGTH):
+        while reads < MAX_KEYBINDING_LENGTH:
             try:
                 ch = self.stdscr.get_wch()
             except curses.error:
@@ -363,6 +387,9 @@ class View:
             log.debug("raw ch: %r", ch)
             if ch == "\x1b" and (mouse := self._mouse_event("[<")):
                 return 1, mouse
+            if ch == "\x1b" and self._terminal_report():
+                continue
+            reads += 1
             if ch == curses.KEY_MOUSE:
                 return 1, self._mouse_event("") or "UNKNOWN"
             if isinstance(ch, int):
@@ -382,32 +409,50 @@ class View:
         return cast(int, num(repeat_factor, default=1)), keys or "UNKNOWN"
 
 
-def read_mouse_report(
-    win: "window | Win", prefix: str
-) -> tuple[str, tuple[int, int]] | None:
+def read_report(win: "window | Win", prefix: str, ends: tuple[str, ...]) -> str | None:
+    """Read the rest of a terminal report after ESC, or put the keys back"""
     win.nodelay(True)
     read: list[str | int] = []
+    seq = ""
     try:
-        while len(read) < 20:
+        while len(read) < 40:
             ch = win.get_wch()
             read.append(ch)
             seq = "".join(c for c in read if isinstance(c, str))
             started = seq.startswith(prefix) or prefix.startswith(seq)
-            if isinstance(ch, int) or not started or ch in "Mm":
+            done = len(seq) > len(prefix) and seq.endswith(ends)
+            if isinstance(ch, int) or not started or done:
                 break
     except curses.error:
         pass
     finally:
         win.nodelay(False)
-    seq = "".join(c for c in read if isinstance(c, str))
-    complete = len(seq) == len(read) and seq[-1:] in ("M", "m")
-    if not (complete and seq.startswith(prefix)):
+    complete = len(seq) == len(read) and len(seq) > len(prefix)
+    if not (complete and seq.startswith(prefix) and seq.endswith(ends)):
         if prefix:
             for ch in reversed(read):
                 curses.unget_wch(ch) if isinstance(ch, str) else curses.ungetch(ch)
         return None
+    return seq[len(prefix) :]
+
+
+def read_terminal_report(win: "window | Win") -> tuple[str, str] | None:
+    for prefix, ends in TERMINAL_REPORTS:
+        body = read_report(win, prefix, ends)
+        if body is not None:
+            end = next(e for e in ends if body.endswith(e))
+            return prefix, body[: -len(end)]
+    return None
+
+
+def read_mouse_report(
+    win: "window | Win", prefix: str
+) -> tuple[str, tuple[int, int]] | None:
+    seq = read_report(win, prefix, ("M", "m"))
+    if seq is None:
+        return None
     try:
-        button, x, y = (int(part) for part in seq[len(prefix) : -1].split(";"))
+        button, x, y = (int(part) for part in seq[:-1].split(";"))
     except ValueError:
         return "UNKNOWN", (-1, -1)
     if button == 0 and seq.endswith("M"):
@@ -426,6 +471,7 @@ class StatusView:
         self.win.keypad(True)
         self._refresh = self.win.refresh
         self.busy = False
+        self.on_report: Callable[[tuple[str, str]], None] = lambda _: None
 
     def resize(self, rows: int, cols: int) -> None:
         self.w = cols - 1
@@ -462,6 +508,9 @@ class StatusView:
                     read_mouse_report(self.win, "")
                     continue
                 if key == "\x1b" and read_mouse_report(self.win, "[<"):
+                    continue
+                if key == "\x1b" and (report := read_terminal_report(self.win)):
+                    self.on_report(report)
                     continue
                 if isinstance(key, int):
                     if key == curses.KEY_ENTER:

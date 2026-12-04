@@ -31,6 +31,19 @@ class ThemeTest(unittest.TestCase):
         self.assertEqual(colors.themed_fg(colors.white), colors.white)
         self.assertEqual(colors.themed(236), 236)
 
+    def test_switching_theme_recolors_pairs_in_use(self) -> None:
+        with (
+            patch.object(colors, "LIGHT", False),
+            patch.object(colors, "COLOR_PAIRS", {(7, -1): 0, (2, 236): 1}),
+            patch.object(curses, "COLORS", 256, create=True),
+            patch.object(curses, "init_pair") as init_pair,
+        ):
+            self.assertTrue(colors.set_light(True))
+            init_pair.assert_called_once_with(1, 22, 253)
+            self.assertFalse(colors.set_light(True))
+            self.assertTrue(colors.set_light(False))
+            init_pair.assert_called_with(1, 2, 236)
+
     def test_bright_colors_on_eight_color_terminal(self) -> None:
         with patch.object(curses, "COLORS", 8, create=True):
             self.assertEqual(colors.themed_fg(12), 4)

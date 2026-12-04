@@ -44,6 +44,7 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
     def stop_signal_handler(sig: int, frame: FrameType | None) -> None:
         suspended = curses.isendwin()
         was_on = utils.mouse(False)
+        utils.theme_reports(False)
         if not suspended:
             curses.endwin()
         signal.signal(signal.SIGTSTP, signal.SIG_DFL)
@@ -52,11 +53,12 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
         if suspended:
             return
         utils.mouse(was_on)
+        utils.theme_reports(True)
         stdscr.refresh()
         controller.resize()
+        controller.recheck_background()
 
-    if config.MOUSE:
-        signal.signal(signal.SIGTSTP, stop_signal_handler)
+    signal.signal(signal.SIGTSTP, stop_signal_handler)
 
     def exit_signal_handler(sig: int, frame: FrameType | None) -> None:
         sys.exit(0)
@@ -108,6 +110,7 @@ def run_tui() -> None:
         wrapper(partial(run, tg, title_cmd))
     finally:
         utils.mouse(False)
+        utils.theme_reports(False)
         if title_cmd:
             title_cmd.close()
         elif config.TERMINAL_TITLE:

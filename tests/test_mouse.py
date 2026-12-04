@@ -14,7 +14,40 @@ def chat_view(h: int = 11, w: int = 30) -> ChatView:
     return view
 
 
+class FakeInput:
+    """Keys for a mocked window; pushed back keys come out again like in curses"""
+
+    def __init__(self, win: MagicMock, *chars: str | int) -> None:
+        self.pending = list(chars)
+        win.get_wch.side_effect = self.get_wch
+
+    def get_wch(self, *_: int) -> str | int:
+        if not self.pending:
+            raise curses.error()
+        return self.pending.pop(0)
+
+    def unget(self, ch: str | int) -> None:
+        self.pending.insert(0, ch)
+
+    def __enter__(self) -> "FakeInput":  # noqa: PYI034
+        self.patches = [
+            patch.object(curses, name, side_effect=self.unget)
+            for name in ("unget_wch", "ungetch")
+        ]
+        for p in self.patches:
+            p.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        for p in self.patches:
+            p.stop()
+
+
 class MouseTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.scheme_changes: list[None] = []
+        self.backgrounds: list[bool] = []
+
     def test_slot_under_click(self) -> None:
         with patch.object(config, "CHAT_ROWS", 2):
             view = chat_view()
@@ -78,11 +111,12 @@ class MouseTest(unittest.TestCase):
     def keys(self, *chars: str | int) -> tuple[str, tuple[int, int]]:
         view = View.__new__(View)
         view.mouse = (-1, -1)
+        view.on_scheme_change = lambda: self.scheme_changes.append(None)
+        view.on_background = self.backgrounds.append
         view.stdscr = MagicMock()
-        view.stdscr.get_wch.side_effect = [*chars, curses.error()]
-        with patch.object(curses, "unget_wch") as unget:
+        with FakeInput(view.stdscr, *chars) as fake:
             _, keys = view.get_keys()
-        self.ungot = [c.args[0] for c in unget.call_args_list]
+        self.pending = fake.pending
         return keys, view.mouse
 
     def test_left_click_and_wheel(self) -> None:
@@ -97,10 +131,23 @@ class MouseTest(unittest.TestCase):
         self.assertEqual(self.keys(curses.KEY_MOUSE, *"65;5;3M")[0], "<Down>")
         self.assertEqual(self.keys(curses.KEY_MOUSE)[0], "UNKNOWN")
 
+    def test_theme_reports_are_consumed(self) -> None:
+        self.assertEqual(self.keys("\x1b", *"[?997;2n", "j")[0], "j")
+        self.assertEqual(len(self.scheme_changes), 1)
+        osc = "]11;rgb:fafa/f4f4/eded\x1b\\"
+        self.assertEqual(
+            self.keys("\x1b", *osc, "\x1b", *"]11;rgb:00/00/00\x07", "k")[0], "k"
+        )
+        self.assertEqual(self.backgrounds, [True, False])
+
+    def test_reports_leave_the_whole_key_budget(self) -> None:
+        reports = ["\x1b", *"[?997;2n"] * 3
+        self.assertEqual(self.keys(*reports, *"100", "j")[0], "j")
+
     def test_escape_followed_by_other_keys_is_kept(self) -> None:
         keys, _ = self.keys("\x1b", "j")
         self.assertEqual(keys, "^[")
-        self.assertEqual(self.ungot, ["j"])
+        self.assertEqual(self.pending, ["j"])
 
 
 class PromptMouseTest(unittest.TestCase):
@@ -109,22 +156,28 @@ class PromptMouseTest(unittest.TestCase):
         status.w = 40
         status.win = MagicMock()
         status._wipe = MagicMock()
-        status.win.get_wch.side_effect = [
+        status.on_report = MagicMock()
+        keys = FakeInput(
+            status.win,
             curses.KEY_MOUSE,
             *"0;5;3M",
             "\x1b",
             *"[<65;1;1M",
+            "\x1b",
+            *"[?997;1n",
             "h",
             "i",
             "\n",
-        ]
+        )
         with (
+            keys,
             patch.object(curses, "curs_set"),
             patch.object(curses, "cbreak"),
             patch.object(curses, "noecho"),
             patch.object(utils, "mouse"),
         ):
             self.assertEqual(status.get_input(), "hi")
+        status.on_report.assert_called_once_with(("[?997;", "1"))
 
 
 if __name__ == "__main__":

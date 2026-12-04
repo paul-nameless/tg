@@ -511,6 +511,19 @@ def mouse(on: bool) -> bool:
     return was_on
 
 
+def theme_reports(on: bool) -> None:
+    """Ask the terminal to report light/dark switches (DEC mode 2031)"""
+    sys.stdout.write("\x1b[?2031h" if on else "\x1b[?2031l")
+    sys.stdout.flush()
+
+
+def query_background() -> None:
+    if curses.isendwin():
+        return
+    sys.stdout.write("\x1b]11;?\x1b\\")
+    sys.stdout.flush()
+
+
 class suspend:
     # FIXME: can't explicitly set type "View" due to circular import
     def __init__(self, view: Any) -> None:
@@ -542,6 +555,7 @@ class suspend:
         curses.nocbreak()
         self.view.stdscr.keypad(False)
         curses.curs_set(1)
+        theme_reports(False)
         if mouse(False):
             curses.flushinp()
         curses.endwin()
@@ -563,6 +577,8 @@ class suspend:
         curses.doupdate()
         self.view.draw_stamps()
         mouse(True)
+        theme_reports(True)
+        self.view.on_scheme_change()
         title, self.view.title = self.view.title, ""
         if title:
             self.view.set_title(title)

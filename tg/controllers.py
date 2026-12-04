@@ -8,11 +8,11 @@ from datetime import datetime
 from functools import partial, wraps
 from queue import Empty, Queue
 from tempfile import NamedTemporaryFile
-from threading import Thread
+from threading import Thread, Timer
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
 
-from tg import config
+from tg import colors, config
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.hooks import Hooks
 from tg.models import Model
@@ -30,6 +30,7 @@ from tg.utils import (
     is_no,
     is_yes,
     notify,
+    query_background,
     suspend,
 )
 from tg.views import View, parse_content, reaction_label
@@ -123,6 +124,8 @@ class Controller:
         self.menu_open = False
         self.ticker: Thread | None = None
         self.hooks = Hooks(model, self.download, self.render_msgs)
+        view.on_scheme_change = self.recheck_background
+        view.on_background = self.set_background
 
     def msgs_chat_size(self) -> float:
         if not self.chat_list_in_msgs:
@@ -1248,6 +1251,20 @@ class Controller:
         self.view.msgs.resize(rows, cols, msg_width)
         self.view.status.resize(rows, cols)
         self._render()
+
+    def recheck_background(self) -> None:
+        """Re-read the background once the terminal has applied the new theme"""
+        for delay in (0.3, 1.0):
+            timer = Timer(delay, self.queue.put, [query_background])
+            timer.daemon = True
+            timer.start()
+
+    def set_background(self, light: bool) -> None:
+        self.queue.put(partial(self._set_background, light))
+
+    def _set_background(self, light: bool) -> None:
+        if colors.set_light(light):
+            self._resize()
 
     def draw(self) -> None:
         while self.is_running:

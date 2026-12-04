@@ -4,6 +4,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from tests.test_mouse import FakeInput
 from tg import config
 from tg.controllers import Controller, chat_handler, key_hint, msg_handler
 from tg.keymaps import RU, UK
@@ -37,10 +38,9 @@ class SpecialKeyTest(unittest.TestCase):
 
 def read_keys(*chars: Any) -> tuple[int, str]:
     view = View.__new__(View)
-    stdscr = mock.Mock()
-    stdscr.get_wch.side_effect = [*chars, curses.error()]
-    view.stdscr = stdscr
-    return view.get_keys()
+    view.stdscr = mock.MagicMock()
+    with FakeInput(view.stdscr, *chars):
+        return view.get_keys()
 
 
 class GetKeysTest(unittest.TestCase):
@@ -76,7 +76,7 @@ class GetKeysTest(unittest.TestCase):
         self.assertEqual(read_keys(curses.KEY_HOME), (1, "UNKNOWN"))
 
     def test_no_input(self) -> None:
-        self.assertEqual(read_keys(curses.error()), (1, "UNKNOWN"))
+        self.assertEqual(read_keys(), (1, "UNKNOWN"))
 
     def test_non_latin_without_aliases(self) -> None:
         with mock.patch.object(config, "KEY_ALIASES", {}):

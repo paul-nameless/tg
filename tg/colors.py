@@ -111,28 +111,39 @@ def themed_fg(fg: int) -> int:
     return LIGHT_FG.get(fg, fg)
 
 
+def _init_pair(pair: int, fg: int, bg: int) -> bool:
+    try:
+        curses.init_pair(pair, themed_fg(fg), themed(bg))
+    except (curses.error, ValueError):
+        # If curses.use_default_colors() failed during the initialization
+        # of curses, then using -1 as fg or bg will fail as well, which
+        # we need to handle with fallback-defaults:
+        fg = DEFAULT_FG if fg == -1 else fg
+        bg = DEFAULT_BG if bg == -1 else bg
+        try:
+            curses.init_pair(pair, themed_fg(fg), themed(bg))
+        except (curses.error, ValueError):
+            return False
+    return True
+
+
 def get_color(fg: int, bg: int) -> int:
     """Returns the curses color pair for the given fg/bg combination."""
 
     key = (fg, bg)
     if key not in COLOR_PAIRS:
         size = len(COLOR_PAIRS)
-        try:
-            curses.init_pair(size, themed_fg(fg), themed(bg))
-        except (curses.error, ValueError):
-            # If curses.use_default_colors() failed during the initialization
-            # of curses, then using -1 as fg or bg will fail as well, which
-            # we need to handle with fallback-defaults:
-            if fg == -1:  # -1 is the "default" color
-                fg = DEFAULT_FG
-            if bg == -1:  # -1 is the "default" color
-                bg = DEFAULT_BG
-
-            try:
-                curses.init_pair(size, themed_fg(fg), themed(bg))
-            except (curses.error, ValueError):
-                # If this fails too, colors are probably not supported
-                size = 0
-        COLOR_PAIRS[key] = size
-
+        COLOR_PAIRS[key] = size if _init_pair(size, fg, bg) else 0
     return curses.color_pair(COLOR_PAIRS[key])
+
+
+def set_light(light: bool) -> bool:
+    """Switch the theme and recolor every pair in use; False if unchanged"""
+    global LIGHT
+    if light == LIGHT:
+        return False
+    LIGHT = light
+    for (fg, bg), pair in COLOR_PAIRS.items():
+        if pair:
+            _init_pair(pair, fg, bg)
+    return True
