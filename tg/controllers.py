@@ -15,6 +15,7 @@ from typing import Any, Protocol, TypeVar
 from tg import colors, config
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.hooks import Hooks
+from tg.input import Editor, emojis
 from tg.models import Model
 from tg.msg import MsgProxy
 from tg.player import Player, load_voice_speed, save_voice_speed
@@ -60,6 +61,8 @@ FunT = TypeVar("FunT", bound=FunctionType)
 
 PLAYABLE = ("voice", "audio")
 STATUS_SECONDS = 3
+HISTORY_SIZE = 50
+EMOJI_KEYS = "esc:print-query,ctrl-c:print-query,enter:accept-or-print-query"
 PLAYER_MENU = "<Space> pause  n/p j/k next/prev  h/l seek  -/+ speed  g go to  s stop"
 SPEED_STEP = 0.1
 SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
@@ -382,7 +385,7 @@ class Controller:
         if chat_id is None:
             return
         reply_to_msg = self.model.current_msg_id
-        if msg := self.view.status.get_input():
+        if msg := self.type_msg(chat_id):
             self.model.view_all_msgs()
             self.tg.reply_message(chat_id, reply_to_msg, msg)
             self.present_info("Message reply sent")
@@ -420,14 +423,9 @@ class Controller:
             self.present_info("Can't send msg in this chat")
             return
         sent = 0
-        while True:
-            self.tg.send_chat_action(chat_id, ChatAction.chatActionTyping)
-            msg = self.view.status.get_input("» ")
-            if not msg:
-                break
+        while msg := self.type_msg(chat_id, "» "):
             self.model.send_message(text=msg)
             sent += 1
-        self.tg.send_chat_action(chat_id, ChatAction.chatActionCancel)
         self.present_info(f"Sent {sent} message(s)" if sent else "Message wasn't sent")
 
     @bind(msg_handler, ["i"])
@@ -436,13 +434,44 @@ class Controller:
         if not self.can_send_msg() or chat_id is None:
             self.present_info("Can't send msg in this chat")
             return
-        self.tg.send_chat_action(chat_id, ChatAction.chatActionTyping)
-        if msg := self.view.status.get_input():
+        if msg := self.type_msg(chat_id):
             self.model.send_message(text=msg)
             self.present_info("Message sent")
         else:
-            self.tg.send_chat_action(chat_id, ChatAction.chatActionCancel)
             self.present_info("Message wasn't sent")
+
+    def type_msg(self, chat_id: int, prefix: str = "❯ ") -> str | None:
+        self.tg.send_chat_action(chat_id, ChatAction.chatActionTyping)
+        editor = Editor(self.sent_texts(chat_id))
+        msg = self.view.status.get_input(prefix, editor, self.pick_emoji)
+        if msg := (msg or "").strip():
+            return msg
+        self.tg.send_chat_action(chat_id, ChatAction.chatActionCancel)
+        return None
+
+    def pick_emoji(self) -> str:
+        rows = "\n".join(f"{emoji}\t{emoji_name(emoji)}" for emoji in emojis())
+        with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
+            src.write(rows)
+            src.flush()
+            with suspend(self.view) as s:
+                s.call(
+                    f"{config.FZF} --prompt ': ' --bind {EMOJI_KEYS}"
+                    f" < {src.name} > {out.name}"
+                )
+            picked = out.read().rstrip("\n")
+        emoji, tab, _ = picked.partition("\t")
+        return emoji if tab else f":{picked}" if picked else ""
+
+    def sent_texts(self, chat_id: int) -> list[str]:
+        with self.model.msgs.lock:
+            msgs = sorted(self.model.msgs.msgs.get(chat_id, {}).items())
+        return [
+            msg["content"]["text"]["text"]
+            for _, msg in msgs
+            if msg["content"]["@type"] == "messageText"
+            and self.model.is_me(msg["sender_id"].get("user_id"))
+        ][-HISTORY_SIZE:]
 
     @bind(msg_handler, ["A", "I"])
     def write_long_msg(self) -> None:
@@ -1242,6 +1271,8 @@ class Controller:
         # and we would see the window text twice.
         self.view.chats.win.drop_all_stamps()
         self.view.msgs.win.drop_all_stamps()
+        if not self.view.status.busy:
+            self.view.status.win.drop_all_stamps()
         self.view.stdscr.erase()
         self.view.stdscr.noutrefresh()
 

@@ -27,6 +27,7 @@ from tg.colors import (
     white,
     yellow,
 )
+from tg.input import Editor, is_control, scroll_line
 from tg.models import Model, UserModel
 from tg.msg import MsgProxy, plain_text
 from tg.tdlib import ChatType, get_chat_type, is_group
@@ -467,7 +468,7 @@ class StatusView:
         self.y = curses.LINES - 1
         self.x = 0
         self.stdscr = stdscr
-        self.win = Win(stdscr.subwin(self.h, self.w, self.y, self.x))
+        self.win = Win(stdscr.subwin(self.h, self.w, self.y, self.x), stdscr)
         self.win.keypad(True)
         self._refresh = self.win.refresh
         self.busy = False
@@ -480,6 +481,8 @@ class StatusView:
         self.win.mvwin(self.y, self.x)
 
     def draw(self, msg: str = "", clear: bool = True) -> None:
+        if self.busy:
+            return
         if clear:
             self._wipe()
         else:
@@ -488,58 +491,132 @@ class StatusView:
         self.win.addstr(0, 0, text)
         self._refresh()
 
-    def get_input(self, prefix: str = "") -> str | None:
+    def get_input(
+        self,
+        prefix: str = "",
+        editor: Editor | None = None,
+        pick_emoji: Callable[[], str] | None = None,
+    ) -> str | None:
         self.busy = True
         utils.mouse(False)
+        paste_mode(True)
         curses.curs_set(1)
-        buff = ""
-        pos = 0
+        ed = editor or Editor()
 
         try:
             while True:
                 self.win.erase()
-                avail = max(1, self.w - 1 - string_len_dwc(prefix))
-                start = max(0, pos - avail)
-                self.win.addstr(0, 0, f"{prefix}{buff[start : start + avail]}")
-                cursor = string_len_dwc(prefix + buff[start:pos])
-
-                key = self.win.get_wch(0, min(cursor, self.w - 1))
-                if key == curses.KEY_MOUSE:
-                    read_mouse_report(self.win, "")
+                line, cursor = scroll_line(ed, prefix, self.w)
+                self.win.addstr(0, 0, line)
+                self.win.move(0, min(cursor, max(self.w - 1, 0)))
+                self.win.refresh()
+                try:
+                    key = self.win.get_wch()
+                except curses.error:
                     continue
-                if key == "\x1b" and read_mouse_report(self.win, "[<"):
-                    continue
-                if key == "\x1b" and (report := read_terminal_report(self.win)):
-                    self.on_report(report)
-                    continue
-                if isinstance(key, int):
-                    if key == curses.KEY_ENTER:
-                        break
-                    buff, pos = self._edit_key(key, buff, pos)
-                    continue
-                code = ord(key)
-                if code in (10, 13):  # return
+                action = self._input_key(key, ed)
+                if action == "enter":
                     break
-                elif code in (7, 27):  # (^G, <esc>) cancel
+                if action == "cancel":
                     return None
-                elif code in (127, 8):  # backspace
-                    buff, pos = self._edit_key(curses.KEY_BACKSPACE, buff, pos)
-                elif code == 1:  # ^A
-                    pos = 0
-                elif code == 5:  # ^E
-                    pos = len(buff)
-                elif key.isprintable():
-                    buff = buff[:pos] + key + buff[pos:]
-                    pos += 1
+                if (
+                    key == ":"
+                    and pick_emoji
+                    and ed.text[: ed.pos - 1][-1:] in ("", " ")
+                ):
+                    self._insert_emoji(ed, pick_emoji)
         finally:
             self._wipe()
             curses.curs_set(0)
             curses.cbreak()
             curses.noecho()
+            paste_mode(False)
             utils.mouse(True)
             self.busy = False
 
-        return buff
+        return ed.text
+
+    def _insert_emoji(self, ed: Editor, pick_emoji: Callable[[], str]) -> None:
+        emoji = pick_emoji()
+        utils.mouse(False)
+        paste_mode(True)
+        curses.curs_set(1)
+        if emoji:
+            ed.backspace()
+            ed.insert(emoji)
+
+    def _input_key(self, key: str | int, ed: Editor) -> str | None:
+        if key == curses.KEY_MOUSE:
+            read_mouse_report(self.win, "")
+            return None
+        if isinstance(key, int):
+            if key == curses.KEY_ENTER:
+                return "enter"
+            name = curses.keyname(key).decode(errors="replace")
+            if action := SPECIAL_ACTIONS.get(key) or NAMED_ACTIONS.get(name):
+                getattr(ed, action)()
+            return None
+        if key == "\x1b":
+            return self._escape(ed)
+        code = ord(key)
+        if code in (10, 13):
+            return "enter"
+        if code == 7:
+            return "cancel"
+        if action := CTRL_ACTIONS.get(code):
+            getattr(ed, action)()
+        elif not is_control(key):
+            ed.insert(key)
+        return None
+
+    def _escape(self, ed: Editor) -> str | None:
+        if read_mouse_report(self.win, "[<"):
+            return None
+        if report := read_terminal_report(self.win):
+            self.on_report(report)
+            return None
+        seq = self._read_escape()
+        if seq is None:
+            return "cancel"
+        if seq == "[200~":
+            ed.insert(self._read_paste().rstrip("\r\n"))
+        elif action := ESCAPE_ACTIONS.get(seq):
+            getattr(ed, action)()
+        return None
+
+    def _read_escape(self) -> str | None:
+        self.win.nodelay(True)
+        seq = ""
+        try:
+            while len(seq) < 16:
+                ch = self.win.get_wch()
+                if isinstance(ch, int):
+                    if not seq:
+                        seq = ALT_SPECIAL.get(ch, f"<{ch}>")
+                    break
+                seq += ch
+                if not seq.startswith("[") or (len(seq) > 1 and "@" <= ch <= "~"):
+                    break
+        except curses.error:
+            pass
+        finally:
+            self.win.nodelay(False)
+        return seq or None
+
+    def _read_paste(self) -> str:
+        end = "\x1b[201~"
+        buff = ""
+        self.win.timeout(500)
+        try:
+            while not buff.endswith(end):
+                ch = self.win.get_wch()
+                if isinstance(ch, str):
+                    buff += ch
+        except curses.error:
+            pass
+        finally:
+            self.win.timeout(-1)
+        return buff.removesuffix(end)
 
     def _wipe(self) -> None:
         if utils.EMOJI_CLUSTERS:
@@ -547,21 +624,66 @@ class StatusView:
         else:
             self.win.clear()
 
-    @staticmethod
-    def _edit_key(key: int, buff: str, pos: int) -> tuple[str, int]:
-        if key == curses.KEY_LEFT:
-            return buff, max(0, pos - 1)
-        if key == curses.KEY_RIGHT:
-            return buff, min(len(buff), pos + 1)
-        if key == curses.KEY_HOME:
-            return buff, 0
-        if key == curses.KEY_END:
-            return buff, len(buff)
-        if key == curses.KEY_BACKSPACE and pos > 0:
-            return buff[: pos - 1] + buff[pos:], pos - 1
-        if key == curses.KEY_DC:
-            return buff[:pos] + buff[pos + 1 :], pos
-        return buff, pos
+
+def paste_mode(on: bool) -> None:
+    sys.stdout.write("\x1b[?2004h" if on else "\x1b[?2004l")
+    sys.stdout.flush()
+
+
+CTRL_ACTIONS = {
+    1: "home",
+    2: "left",
+    4: "delete",
+    5: "end",
+    6: "right",
+    8: "backspace",
+    11: "kill_end",
+    14: "down",
+    16: "up",
+    21: "kill_start",
+    23: "kill_word",
+    127: "backspace",
+}
+SPECIAL_ACTIONS = {
+    curses.KEY_LEFT: "left",
+    curses.KEY_RIGHT: "right",
+    curses.KEY_UP: "up",
+    curses.KEY_DOWN: "down",
+    curses.KEY_HOME: "home",
+    curses.KEY_END: "end",
+    curses.KEY_BACKSPACE: "backspace",
+    curses.KEY_DC: "delete",
+}
+NAMED_ACTIONS = {
+    "kLFT3": "word_left",
+    "kLFT5": "word_left",
+    "kRIT3": "word_right",
+    "kRIT5": "word_right",
+}
+ALT_SPECIAL = {
+    curses.KEY_BACKSPACE: "\x7f",
+    curses.KEY_LEFT: "b",
+    curses.KEY_RIGHT: "f",
+    curses.KEY_DC: "d",
+}
+ESCAPE_ACTIONS = {
+    "b": "word_left",
+    "f": "word_right",
+    "d": "kill_word_forward",
+    "\x7f": "kill_word",
+    "\x08": "kill_word",
+    "[A": "up",
+    "[B": "down",
+    "[C": "right",
+    "[D": "left",
+    "[H": "home",
+    "[F": "end",
+    "[3~": "delete",
+    "[1;3D": "word_left",
+    "[1;5D": "word_left",
+    "[1;3C": "word_right",
+    "[1;5C": "word_right",
+}
 
 
 def _is_emoji(cluster: str) -> bool:

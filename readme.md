@@ -370,6 +370,7 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
 - `i`: type and send one message
 - `a`: type messages one after another (input stays open after each send, Esc or empty Enter to stop)
 - `I or A`: open vim to write long msg and send
+- while typing: `Up`/`Down` go through your sent msgs in the chat, `Ctrl+W`/`Alt+D` delete a word back/forward, `Ctrl+U`/`Ctrl+K` delete to start/end, `Alt+B`/`Alt+F` move by word, ` :` picks an emoji in fzf; pasted text isn't sent until Enter
 - `v`: record and send voice message
 - `r,R`: reply to a current msg
 - `S`: calls a file picker

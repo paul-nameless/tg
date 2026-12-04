@@ -2,7 +2,7 @@ import curses
 import unittest
 from unittest.mock import MagicMock, patch
 
-from tg import config, utils
+from tg import config, utils, views
 from tg.controllers import Controller
 from tg.models import Model
 from tg.views import ChatView, StatusView, View
@@ -175,6 +175,7 @@ class PromptMouseTest(unittest.TestCase):
             patch.object(curses, "cbreak"),
             patch.object(curses, "noecho"),
             patch.object(utils, "mouse"),
+            patch.object(views, "paste_mode"),
         ):
             self.assertEqual(status.get_input(), "hi")
         status.on_report.assert_called_once_with(("[?997;", "1"))

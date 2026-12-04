@@ -169,7 +169,7 @@ class Tdlib(Telegram):
         return self._send_data(data)
 
     def send_message(  # ty: ignore[incompatible-method-override]
-        self, chat_id: int, text: str, entities: list[dict[Any, Any]] | None = None
+        self, chat_id: int, text: str, reply_to: int | None = None
     ) -> AsyncResult:
         result = self.parse_text_entities(text)
         result.wait()
@@ -178,7 +178,7 @@ class Tdlib(Telegram):
             "text": text,
         }
 
-        data = {
+        data: dict[str, Any] = {
             "@type": "sendMessage",
             "chat_id": chat_id,
             "input_message_content": {
@@ -186,6 +186,11 @@ class Tdlib(Telegram):
                 "text": formatted_text,
             },
         }
+        if reply_to:
+            data["reply_to"] = {
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_to,
+            }
 
         return self._send_data(data)
 
@@ -210,20 +215,7 @@ class Tdlib(Telegram):
     def reply_message(
         self, chat_id: int, reply_to_message_id: int, text: str
     ) -> AsyncResult:
-        data = {
-            "@type": "sendMessage",
-            "chat_id": chat_id,
-            "reply_to": {
-                "@type": "inputMessageReplyToMessage",
-                "message_id": reply_to_message_id,
-            },
-            "input_message_content": {
-                "@type": "inputMessageText",
-                "text": {"@type": "formattedText", "text": text},
-            },
-        }
-
-        return self._send_data(data)
+        return self.send_message(chat_id, text, reply_to_message_id)
 
     def search_contacts(self, target: str, limit: int = 10) -> AsyncResult:
         data = {"@type": "searchChats", "query": target, "limit": limit}
