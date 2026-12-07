@@ -295,6 +295,9 @@ RTL_RESHAPE = False
 
 # key aliases: pressing the key on the left acts as the key on the right
 KEY_ALIASES = {"о": "j", "л": "k"}
+
+# extra keys in the msgs pane: key -> command name from the ; palette
+MSG_KEYS = {"t": "next_pinned_msg"}
 ```
 
 ### Mailcap file
@@ -369,6 +372,7 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
 - `p`: forward (paste) yanked (copied) msgs to current chat
 - `F`: forward selected msgs (or the current one) to a chat picked in `fzf`
 - `P`: jump to the pinned msg (shown under the chat title), pick one in `fzf` when there are several
+- `next pinned msg` in `;`: jump to the newest pinned msg, then to older ones on each run (bind it with `MSG_KEYS`)
 - `dd`: delete msg for everybody (multiple messages will be deleted if selected)
 - `i`: type and send one message
 - `a`: type messages one after another (input stays open after each send, Esc or empty Enter to stop)

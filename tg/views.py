@@ -116,16 +116,7 @@ PREVIEW_DESCRIPTION = 160
 
 
 MAX_KEYBINDING_LENGTH = 5
-MULTICHAR_KEYBINDINGS = (
-    "dd",
-    "sd",
-    "sp",
-    "sa",
-    "sv",
-    "sn",
-    "Cs",
-    "Cg",
-)
+MULTICHAR_KEYBINDINGS = ["dd", "sd", "sp", "sa", "sv", "sn", "Cs", "Cg"]
 
 
 WHEEL_KEYS = {64: "<Up>", 65: "<Down>"}

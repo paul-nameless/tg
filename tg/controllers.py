@@ -12,7 +12,7 @@ from threading import Thread, Timer
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
 
-from tg import colors, config
+from tg import colors, config, views
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.hooks import Hooks
 from tg.input import Editor, emojis
@@ -73,6 +73,7 @@ HELP_KEY_NAMES = {" ": "<Space>", "^@": "<C-Space>", "^J": "<Enter>", "^[": "<Es
 
 chat_handler: dict[str, HandlerType] = {}
 msg_handler: dict[str, HandlerType] = {}
+unbound_msg_commands: dict[str, HandlerType] = {}
 
 
 def key_hint(handlers: dict[str, HandlerType], prefix: str) -> str:
@@ -104,8 +105,23 @@ def bind(
     return decorator
 
 
+def command(commands: dict[str, HandlerType]) -> Callable[[FunT], FunT]:
+    """register a handler without a key: it is in the palette and MSG_KEYS"""
+
+    def decorator(fun: FunT) -> FunT:
+        @wraps(fun)
+        def _no_repeat_factor(self: "Controller", _: int) -> str | None:
+            return fun(self)
+
+        commands[fun.__name__] = _no_repeat_factor
+        return fun
+
+    return decorator
+
+
 class Controller:
     last_event: tuple[int, int, bool, str] | None = None
+    last_pin: tuple[int, int] | None = None
 
     def __init__(self, model: Model, view: View, tg: Tdlib) -> None:
         self.model = model
@@ -238,6 +254,10 @@ class Controller:
             for keys, name, doc in self.help_rows(bindings)
             if name not in PALETTE_SKIP
         ]
+        if bindings is msg_handler:
+            extra = {n: f for n, f in unbound_msg_commands.items() if n not in funs}
+            rows += [("", name, fun.__doc__ or "") for name, fun in extra.items()]
+            funs.update(extra)
         rows.sort(key=lambda row: row[1])
         name_width = max(len(name) for _, name, _ in rows)
         keys_width = max(len(keys) for keys, _, _ in rows)
@@ -343,7 +363,32 @@ class Controller:
         if pin is None:
             return None
         self.present_info("Loading pinned msg…")
-        Thread(target=self._jump_to_pin, args=(chat_id, pin["id"]), daemon=True).start()
+        label = f"Pinned msg {pins.index(pin) + 1}/{len(pins)}"
+        Thread(
+            target=self._jump_to_pin, args=(chat_id, pin["id"], label), daemon=True
+        ).start()
+        return None
+
+    @command(unbound_msg_commands)
+    def next_pinned_msg(self) -> None:
+        """Jump to the newest pinned msg, then to older ones on each run"""
+        chat_id = self.model.chats.id_by_index(self.model.current_chat)
+        if not chat_id:
+            return None
+        pins = self.model.fetch_pins(chat_id)
+        if pins is None:
+            return self.present_error("Pinned msgs didn't load, try again")
+        if not pins:
+            return self.present_info("No pinned msg")
+        ids = [pin["id"] for pin in pins]
+        last_chat, last_id = self.last_pin or (0, 0)
+        index = 0
+        if last_chat == chat_id and last_id in ids:
+            index = (ids.index(last_id) + 1) % len(ids)
+        label = f"Pinned msg {index + 1}/{len(ids)}"
+        Thread(
+            target=self._jump_to_pin, args=(chat_id, ids[index], label), daemon=True
+        ).start()
         return None
 
     def pick_pin(self, pins: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -367,7 +412,7 @@ class Controller:
             picked = out.read().split("\t")[0].strip()
         return pins[int(picked)] if picked.isdigit() else None
 
-    def _jump_to_pin(self, chat_id: int, msg_id: int) -> None:
+    def _jump_to_pin(self, chat_id: int, msg_id: int, label: str) -> None:
         if chat_id != self.model.current_chat_id:
             return None
         if not self.model.jump_to_msg(chat_id, msg_id):
@@ -376,7 +421,8 @@ class Controller:
             if self.model.is_playing(chat_id):
                 return self.present_error("Stop the player to jump to the pinned msg")
             return self.present_error("Can't load the pinned msg")
-        self.present_info("Pinned msg")
+        self.last_pin = (chat_id, msg_id)
+        self.present_info(label)
         return self.render_msgs()
 
     @bind(msg_handler, ["y"])
@@ -1627,6 +1673,33 @@ PALETTE_KEY = free_key("PALETTE_KEY", ";")
 if PALETTE_KEY:
     bind(chat_handler, [PALETTE_KEY])(Controller.chat_commands)
     bind(msg_handler, [PALETTE_KEY])(Controller.msg_commands)
+
+
+def bind_msg_keys(keys: dict[str, str]) -> None:
+    named = {f.__name__: f for f in msg_handler.values()} | unbound_msg_commands
+    for key, name in (keys if isinstance(keys, dict) else {}).items():
+        fun = named.get(name.replace(" ", "_")) if isinstance(name, str) else None
+        valid = (
+            isinstance(key, str)
+            and 0 < len(key) <= views.MAX_KEYBINDING_LENGTH
+            and not any(c.isdigit() for c in key)
+        )
+        taken = [k for k in msg_handler if k != key]
+        taken += [k for k in views.MULTICHAR_KEYBINDINGS if k != key]
+        if valid and len(key) > 1:
+            taken += [k for k in chat_handler if k != key]
+        clash = valid and any(k.startswith(key) or key.startswith(k) for k in taken)
+        if fun is None or not valid or clash:
+            log.warning("MSG_KEYS: can't bind %r to %r", key, name)
+            continue
+        if old := msg_handler.get(key):
+            unbound_msg_commands.setdefault(old.__name__, old)
+        msg_handler[key] = fun
+        if len(key) > 1 and key not in views.MULTICHAR_KEYBINDINGS:
+            views.MULTICHAR_KEYBINDINGS.append(key)
+
+
+bind_msg_keys(config.MSG_KEYS)
 
 
 def insert_replied_msg(msg: MsgProxy) -> str:

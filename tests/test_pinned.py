@@ -3,6 +3,7 @@ from collections import defaultdict
 from typing import Any
 from unittest import mock
 
+from tg import controllers, views
 from tg.controllers import Controller
 from tg.models import Model
 
@@ -75,12 +76,12 @@ class PinPickTest(unittest.TestCase):
     def test_one_pin_jumps_without_picker(self) -> None:
         thread = self.press([{"id": 5}])
         self.pick.assert_not_called()
-        self.assertEqual(thread.call_args.kwargs["args"], (7, 5))
+        self.assertEqual(thread.call_args.kwargs["args"][:2], (7, 5))
 
     def test_several_pins_open_the_picker(self) -> None:
         thread = self.press([{"id": 9}, {"id": 5}], picked=1)
         self.pick.assert_called_once()
-        self.assertEqual(thread.call_args.kwargs["args"], (7, 5))
+        self.assertEqual(thread.call_args.kwargs["args"], (7, 5, "Pinned msg 2/2"))
 
     def test_cancelled_pick_does_nothing(self) -> None:
         thread = self.press([{"id": 9}, {"id": 5}])
@@ -93,6 +94,71 @@ class PinPickTest(unittest.TestCase):
         with mock.patch.object(Controller, "present_error") as error:
             self.press(None)
         error.assert_called_once()
+
+
+class NextPinTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.model = mock.Mock()
+        self.model.chats.id_by_index.return_value = 7
+        self.model.fetch_pins.return_value = [{"id": 9}, {"id": 5}, {"id": 2}]
+        self.model.current_chat_id = 7
+        self.model.jump_to_msg.return_value = True
+        self.ctrl = Controller.__new__(Controller)
+        self.ctrl.model = self.model
+        self.ctrl.queue = mock.Mock()
+
+    def run_next(self) -> int:
+        self.model.current_chat_id = self.model.chats.id_by_index.return_value
+        with mock.patch("tg.controllers.Thread") as thread:
+            self.ctrl.next_pinned_msg()
+        args = thread.call_args.kwargs["args"]
+        self.ctrl._jump_to_pin(*args)
+        return args[1]
+
+    def test_failed_jump_retries_the_same_pin(self) -> None:
+        self.run_next()
+        self.model.jump_to_msg.return_value = False
+        self.model.is_playing.return_value = False
+        self.assertEqual(self.run_next(), 5)
+        self.model.jump_to_msg.return_value = True
+        self.assertEqual(self.run_next(), 5)
+
+    def test_walks_from_newest_to_oldest_and_wraps(self) -> None:
+        self.assertEqual([self.run_next() for _ in range(4)], [9, 5, 2, 9])
+
+    def test_starts_over_in_another_chat(self) -> None:
+        self.run_next()
+        self.model.chats.id_by_index.return_value = 8
+        self.assertEqual(self.run_next(), 9)
+
+
+class MsgKeysTest(unittest.TestCase):
+    def test_binds_a_palette_command_and_skips_clashes(self) -> None:
+        handlers = dict(controllers.msg_handler)
+        with mock.patch.dict(controllers.msg_handler, clear=False):
+            controllers.bind_msg_keys(
+                {
+                    "tp": "next pinned msg",
+                    "d": "next_pinned_msg",
+                    "gp": "next_pinned_msg",
+                    "x1": "nope",
+                }
+            )
+            self.assertEqual(controllers.msg_handler["tp"].__name__, "next_pinned_msg")
+            self.assertNotIn("gp", controllers.msg_handler)
+            self.assertIs(controllers.msg_handler["dd"], handlers["dd"])
+            self.assertNotIn("d", controllers.msg_handler)
+            self.assertNotIn("x1", controllers.msg_handler)
+            self.assertIn("tp", views.MULTICHAR_KEYBINDINGS)
+            controllers.bind_msg_keys({"p": "forward_msgs"})
+            self.assertEqual(controllers.msg_handler["p"].__name__, "forward_msgs")
+            self.assertIn("next_pinned_msg", controllers.unbound_msg_commands)
+        views.MULTICHAR_KEYBINDINGS.remove("tp")
+        controllers.unbound_msg_commands.pop("next_pinned_msg")
+
+    def test_bad_config_is_ignored(self) -> None:
+        controllers.bind_msg_keys(None)  # ty: ignore[invalid-argument-type]
+        controllers.bind_msg_keys({1: "forward_msgs"})  # ty: ignore[invalid-argument-type]
 
 
 if __name__ == "__main__":
