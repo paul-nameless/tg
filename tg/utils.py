@@ -172,16 +172,37 @@ def get_mailcap() -> dict:
     return mailcap.getcaps()
 
 
-def get_file_handler(file_path: str) -> str:
-    mtype, _ = mimetypes.guess_type(file_path)
-    if not mtype:
-        return config.DEFAULT_OPEN.format(file_path=shlex.quote(file_path))
+UNSAFE_NAME = re.compile(r"[^\xa1-\U0010FFFF\w@+=:,./-]")
 
-    caps = get_mailcap()
-    handler, _view = mailcap.findmatch(caps, mtype, filename=shlex.quote(file_path))
-    if not handler:
-        return config.DEFAULT_OPEN.format(file_path=shlex.quote(file_path))
-    return handler
+
+def mailcap_safe_path(file_path: str) -> str | None:
+    if not UNSAFE_NAME.search(file_path):
+        return file_path
+    folder = os.path.join(config.FILES_DIR, "open")
+    digest = hashlib.sha1(file_path.encode(errors="surrogateescape")).hexdigest()[:8]
+    name = UNSAFE_NAME.sub("_", os.path.basename(file_path))
+    link = os.path.join(folder, f"{digest}-{name}")
+    if UNSAFE_NAME.search(link):
+        return None
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        if os.path.islink(link):
+            os.remove(link)
+        os.symlink(os.path.abspath(file_path), link)
+    except OSError as error:
+        log.warning("Can't link %s for mailcap: %s", file_path, error)
+        return None
+    return link
+
+
+def get_file_handler(file_path: str) -> str:
+    default = config.DEFAULT_OPEN.format(file_path=shlex.quote(file_path))
+    mtype, _ = mimetypes.guess_type(file_path)
+    safe_path = mailcap_safe_path(file_path) if mtype else None
+    if not mtype or not safe_path:
+        return default
+    handler, _view = mailcap.findmatch(get_mailcap(), mtype, filename=safe_path)
+    return handler or default
 
 
 def parse_size(size: str) -> int:
