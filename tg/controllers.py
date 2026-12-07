@@ -303,6 +303,31 @@ class Controller:
             return
         self.present_info("Forwarded msg(s)")
 
+    @bind(msg_handler, ["F"])
+    def forward_to_chat(self) -> None:
+        """Forward selected msgs (or the current one) to a chat picked in fzf"""
+        chat_id = self.model.chats.id_by_index(self.model.current_chat)
+        if not chat_id:
+            return
+        msg_ids = sorted(self.model.selected[chat_id]) or [self.model.current_msg_id]
+        if not all(
+            self.model.msg_properties(chat_id, msg_id).get("can_be_forwarded")
+            for msg_id in msg_ids
+        ):
+            return self.present_error("Can't forward msg(s)")
+        to_chat_id = self.pick_chat("forward to › ")
+        if to_chat_id is None:
+            return
+        result = self.tg.forward_messages(to_chat_id, chat_id, msg_ids)
+        result.wait()
+        if result.error:
+            error = (result.error_info or {}).get("message", "")
+            return self.present_error(f"Can't forward msg(s): {error}")
+        self.model.selected[chat_id] = []
+        self.render_msgs()
+        title = self.model.chats.title_of(to_chat_id)
+        self.present_info(f"Forwarded {len(msg_ids)} msg(s) to {title}")
+
     @bind(msg_handler, ["y"])
     def yank_msgs(self) -> None:
         """Copy msgs to clipboard and internal buffer to forward"""
@@ -1150,13 +1175,19 @@ class Controller:
     @bind(msg_handler, ["f"])
     def find_chat(self) -> None:
         """Find a loaded chat by name in fzf and go to it"""
+        if (chat_id := self.pick_chat("chat › ")) and self.model.set_current_chat_by_id(
+            chat_id
+        ):
+            self.render()
+
+    def pick_chat(self, prompt: str) -> int | None:
         rows = "\n".join(
             f"{chat['id']}\t{clean(self.model.chat_title(chat))}"
             for chat in self.model.chats.chats
         )
         cmd = (
             f"{config.FZF} --delimiter='\t' --with-nth=2 --tiebreak=index"
-            " --no-tac --prompt='chat › '"
+            f" --no-tac --prompt={shlex.quote(prompt)}"
         )
         with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
             src.write(rows)
@@ -1164,10 +1195,7 @@ class Controller:
             with suspend(self.view) as s:
                 s.call(f"{cmd} < {src.name} > {out.name}")
             picked = out.read().split("\t")[0].strip()
-        if picked.lstrip("-").isdigit() and self.model.set_current_chat_by_id(
-            int(picked)
-        ):
-            self.render()
+        return int(picked) if picked.lstrip("-").isdigit() else None
 
     @bind(chat_handler, ["c"])
     def view_contacts(self) -> None:
