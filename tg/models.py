@@ -35,6 +35,7 @@ KEEP_MSGS = 100
 KEEP_OLDER = 50
 KEEP_MAX = 1000
 WINDOW = 50
+PINS_TIMEOUT = 5
 
 
 class Model:
@@ -79,6 +80,16 @@ class Model:
         except TimeoutError:
             return None
         return result_update(result) or None
+
+    def fetch_pins(self, chat_id: int) -> list[dict[str, Any]] | None:
+        result = self.tg.search_pinned_messages(chat_id)
+        try:
+            result.wait(timeout=PINS_TIMEOUT)
+        except TimeoutError:
+            return None
+        if result.error:
+            return None
+        return result_update(result).get("messages") or []
 
     def _load_pinned(self, chat_id: int, gen: int) -> None:
         msg = self.fetch_pinned(chat_id)

@@ -330,20 +330,47 @@ class Controller:
 
     @bind(msg_handler, ["P"])
     def jump_to_pinned_msg(self) -> None:
-        """Jump to the pinned msg, loading msgs around it"""
+        """Jump to a pinned msg, pick one in fzf when there are several"""
         chat_id = self.model.chats.id_by_index(self.model.current_chat)
         if not chat_id:
-            return
-        self.present_info("Loading pinned msg…")
-        Thread(target=self._jump_to_pinned, args=(chat_id,), daemon=True).start()
-
-    def _jump_to_pinned(self, chat_id: int) -> None:
-        pinned = self.model.fetch_pinned(chat_id)
-        if not pinned:
+            return None
+        pins = self.model.fetch_pins(chat_id)
+        if pins is None:
+            return self.present_error("Pinned msgs didn't load, try again")
+        if not pins:
             return self.present_info("No pinned msg")
+        pin = pins[0] if len(pins) == 1 else self.pick_pin(pins)
+        if pin is None:
+            return None
+        self.present_info("Loading pinned msg…")
+        Thread(target=self._jump_to_pin, args=(chat_id, pin["id"]), daemon=True).start()
+        return None
+
+    def pick_pin(self, pins: list[dict[str, Any]]) -> dict[str, Any] | None:
+        chat = self.model.chats.chats[self.model.current_chat]
+        rows = []
+        for i, pin in enumerate(pins):
+            msg = MsgProxy(pin)
+            sender = self.sender_label(chat, pin["sender_id"]) or "You"
+            date = f"{msg.date:%d.%m.%Y}"
+            text = " ".join(parse_content(msg, self.model.users).split())
+            rows.append(f"{i}\t{date}  {clean(sender)}: {clean(text)}")
+        cmd = (
+            f"{config.FZF} --delimiter='\t' --with-nth=2 --tiebreak=index"
+            " --no-sort --prompt='pinned › '"
+        )
+        with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
+            src.write("\n".join(rows))
+            src.flush()
+            with suspend(self.view) as s:
+                s.call(f"{cmd} < {src.name} > {out.name}")
+            picked = out.read().split("\t")[0].strip()
+        return pins[int(picked)] if picked.isdigit() else None
+
+    def _jump_to_pin(self, chat_id: int, msg_id: int) -> None:
         if chat_id != self.model.current_chat_id:
             return None
-        if not self.model.jump_to_msg(chat_id, pinned["id"]):
+        if not self.model.jump_to_msg(chat_id, msg_id):
             if chat_id != self.model.current_chat_id:
                 return None
             if self.model.is_playing(chat_id):

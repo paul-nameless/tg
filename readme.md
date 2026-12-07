@@ -368,7 +368,7 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
 - `y`: yank (copy) selected msgs with <space> to internal buffer (for forwarding) and copy current msg text or path to file to clipboard
 - `p`: forward (paste) yanked (copied) msgs to current chat
 - `F`: forward selected msgs (or the current one) to a chat picked in `fzf`
-- `P`: jump to the pinned msg, shown under the chat title
+- `P`: jump to the pinned msg (shown under the chat title), pick one in `fzf` when there are several
 - `dd`: delete msg for everybody (multiple messages will be deleted if selected)
 - `i`: type and send one message
 - `a`: type messages one after another (input stays open after each send, Esc or empty Enter to stop)

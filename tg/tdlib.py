@@ -430,6 +430,18 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def search_pinned_messages(self, chat_id: int, limit: int = 100) -> AsyncResult:
+        data = {
+            "@type": "searchChatMessages",
+            "chat_id": chat_id,
+            "query": "",
+            "from_message_id": 0,
+            "offset": 0,
+            "limit": limit,
+            "filter": {"@type": "searchMessagesFilterPinned"},
+        }
+        return self._send_data(data)
+
     def get_chat_pinned_message(self, chat_id: int) -> AsyncResult:
         return self._send_data({"@type": "getChatPinnedMessage", "chat_id": chat_id})
 
