@@ -1,5 +1,4 @@
 import curses
-import re
 import unittest
 from typing import Any
 from unittest import mock
@@ -123,18 +122,20 @@ class KeymapTest(unittest.TestCase):
 
 
 class HelpTest(unittest.TestCase):
-    def test_one_line_per_action(self) -> None:
-        lines = Controller.format_help(msg_handler).splitlines()
-        names = [re.split(r"\s{2,}", line)[1] for line in lines]
+    def test_one_row_per_action(self) -> None:
+        rows = Controller.help_rows(msg_handler)
+        names = [name for _, name, _ in rows]
         self.assertEqual(len(names), len(set(names)))
-        rows = {re.split(r"\s{2,}", line)[1]: line for line in lines}
-        self.assertTrue(rows["next_msg"].startswith("j, <Down>, ^N "))
-        self.assertTrue(rows["toggle_select_msg_down"].startswith("<Space> "))
-        self.assertTrue(rows["discard_selected_msgs"].startswith("^G, <Esc> "))
+        keys = {name: key for key, name, _ in rows}
+        self.assertEqual(keys["next_msg"], "j, <Down>, ^N")
+        self.assertEqual(keys["toggle_select_msg_down"], "<Space>")
+        self.assertEqual(keys["discard_selected_msgs"], "^G, <Esc>")
+        self.assertEqual(keys["next_pinned_msg"], "p")
+        self.assertNotIn("forward_msgs", keys)
 
     def test_sorted_by_key(self) -> None:
-        lines = Controller.format_help(chat_handler).splitlines()
-        self.assertEqual(lines, sorted(lines))
+        rows = Controller.help_rows(chat_handler)
+        self.assertEqual(rows, sorted(rows, key=lambda row: row[0]))
 
 
 if __name__ == "__main__":

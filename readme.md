@@ -301,7 +301,7 @@ RTL_RESHAPE = False
 KEY_ALIASES = {"о": "j", "л": "k"}
 
 # extra keys in the msgs pane: key -> command name from the ; palette
-MSG_KEYS = {"t": "next_pinned_msg"}
+MSG_KEYS = {"t": "forward_msgs"}
 ```
 
 ### Mailcap file
@@ -333,7 +333,7 @@ vi like keybindings are used in the project. Can be used commands like `4j` - 4 
 
 For navigation arrow keys also can be used.
 
-Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in fzf and run it (`PALETTE_KEY` in the config). To add key aliases, set `KEY_ALIASES` in the configuration.
+Press `?` in the chats or msgs pane to see all keys in fzf (Enter runs the picked one), or `;` to pick a command in fzf and run it (`PALETTE_KEY` in the config). To add key aliases, set `KEY_ALIASES` in the configuration.
 
 ### Chats:
 
@@ -351,7 +351,7 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
 - `Cs`: create new secret chat
 - `/`: search in chats
 - `f`: find a loaded chat by name in `fzf` and go to it (also works in msgs)
-- `?`: show help
+- `?`: show all keys in `fzf`
 - `;`: pick a command in fzf and run it
 
 ## Msgs:
@@ -372,11 +372,10 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
 - `E`: edit your msg in vim
 - `<space>`: select msg and jump one msg down (use for deletion or forwarding)
 - `<ctrl+space>`: same as space but jumps one msg up
-- `y`: yank (copy) selected msgs with <space> to internal buffer (for forwarding) and copy current msg text or path to file to clipboard
-- `p`: forward (paste) yanked (copied) msgs to current chat
+- `y`: yank (copy) selected msgs with <space> to internal buffer and copy current msg text or path to file to clipboard; `forward msgs` in `;` pastes them into the open chat
 - `F`: forward selected msgs (or the current one) to a chat picked in `fzf`
 - `P`: jump to the pinned msg (shown under the chat title), pick one in `fzf` when there are several
-- `next pinned msg` in `;`: jump to the newest pinned msg, then to older ones on each run (bind it with `MSG_KEYS`)
+- `p`: jump to the newest pinned msg, then to older ones on each press
 - `dd`: delete msg for everybody (multiple messages will be deleted if selected)
 - `i`: type and send one message
 - `a`: type messages one after another (input stays open after each send, Esc or empty Enter to stop)
@@ -396,7 +395,7 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
 - `[`: prev chat
 - `u`: show user info (username, bio, phone, etc.)
 - `c`: show chat info (e.g. secret chat encryption key, chat id, state, etc.)
-- `?`: show help
+- `?`: show all keys in `fzf`
 - `;`: pick a command in fzf and run it
 - `!`: open msg with custom cmd
 

@@ -68,7 +68,13 @@ SPEED_STEP = 0.1
 SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
 STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
 STREAM_PREFIX = 32 * 1024
-PALETTE_SKIP = ("chat_commands", "msg_commands", "click")
+PALETTE_SKIP = (
+    "chat_commands",
+    "msg_commands",
+    "show_chat_help",
+    "show_msg_help",
+    "click",
+)
 HELP_KEY_NAMES = {" ": "<Space>", "^@": "<C-Space>", "^J": "<Enter>", "^[": "<Esc>"}
 
 chat_handler: dict[str, HandlerType] = {}
@@ -229,16 +235,6 @@ class Controller:
             key=lambda row: row[0],
         )
 
-    @classmethod
-    def format_help(cls, bindings: dict[str, HandlerType]) -> str:
-        rows = cls.help_rows(bindings)
-        keys_width = max(len(keys) for keys, _, _ in rows)
-        name_width = max(len(name) for _, name, _ in rows)
-        return "\n".join(
-            f"{keys:<{keys_width}}  {name:<{name_width}}  {doc}".rstrip()
-            for keys, name, doc in rows
-        )
-
     def chat_commands(self) -> str | None:
         """Pick a chat command in fzf and run it"""
         return self.run_command(chat_handler, "chat")
@@ -281,16 +277,12 @@ class Controller:
         return None
 
     @bind(chat_handler, ["?"])
-    def show_chat_help(self) -> None:
-        _help = self.format_help(chat_handler)
-        with suspend(self.view) as s:
-            s.run_with_input(config.VIEW_TEXT_CMD, _help)
+    def show_chat_help(self) -> str | None:
+        return self.run_command(chat_handler, "keys")
 
     @bind(msg_handler, ["?"])
-    def show_msg_help(self) -> None:
-        _help = self.format_help(msg_handler)
-        with suspend(self.view) as s:
-            s.run_with_input(config.VIEW_TEXT_CMD, _help)
+    def show_msg_help(self) -> str | None:
+        return self.run_command(msg_handler, "keys")
 
     @bind(chat_handler, ["q"])
     @bind(msg_handler, ["q"])
@@ -315,9 +307,9 @@ class Controller:
             )
         return self.render_msgs()
 
-    @bind(msg_handler, ["p"])
+    @command(unbound_msg_commands)
     def forward_msgs(self) -> None:
-        """Paste yanked msgs"""
+        """Forward (paste) yanked msgs to this chat"""
         if not self.model.forward_msgs():
             self.present_error("Can't forward msg(s)")
             return
@@ -369,7 +361,7 @@ class Controller:
         ).start()
         return None
 
-    @command(unbound_msg_commands)
+    @bind(msg_handler, ["p"])
     def next_pinned_msg(self) -> None:
         """Jump to the newest pinned msg, then to older ones on each run"""
         chat_id = self.model.chats.id_by_index(self.model.current_chat)
