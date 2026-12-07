@@ -115,6 +115,7 @@ DOWNLOAD_DIR = os.path.expanduser("~/Downloads/")
 CHAT_LIST_IN_MSGS = True
 
 CHAT_LIST_WIDTH = 25
+MSG_SCROLL: str = "smooth"
 
 CHAT_ROWS = 2
 

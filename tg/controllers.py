@@ -391,6 +391,13 @@ class Controller:
         ).start()
         return None
 
+    @command(unbound_msg_commands)
+    def toggle_msg_scroll(self) -> None:
+        """Switch msgs scrolling between smooth and centered"""
+        config.MSG_SCROLL = "smooth" if config.MSG_SCROLL == "center" else "center"
+        self.present_info(f"Scroll: {config.MSG_SCROLL}")
+        self.render_msgs()
+
     def pick_pin(self, pins: list[dict[str, Any]]) -> dict[str, Any] | None:
         chat = self.model.chats.chats[self.model.current_chat]
         rows = []
@@ -1534,10 +1541,12 @@ class Controller:
         current_msg_idx = self.model.get_current_chat_msg_idx()
         if current_msg_idx is None:
             return
+        page = self.view.msgs.h - 1
+        self.model.min_keep = 2 * page + 2
         msgs = self.model.fetch_msgs(
             current_position=current_msg_idx,
-            page_size=self.view.msgs.h - 1,
-            msgs_left_scroll_threshold=MSGS_LEFT_SCROLL_THRESHOLD,
+            page_size=2 * page,
+            msgs_left_scroll_threshold=page,
         )
         chat = self.model.chats.chats[self.model.current_chat]
         self.hooks.request(chat)
@@ -1547,9 +1556,7 @@ class Controller:
         if pinned_msg:
             pinned = parse_content(MsgProxy(pinned_msg), self.model.users)
             pinned = " ".join(pinned.split())
-        self.view.msgs.draw(
-            current_msg_idx, msgs, MSGS_LEFT_SCROLL_THRESHOLD, chat, notes, pinned
-        )
+        self.view.msgs.draw(current_msg_idx, msgs, chat, notes, pinned)
 
     def chat_by_id(self, chat_id: int) -> dict[str, Any] | None:
         return next((c for c in self.model.chats.chats if c["id"] == chat_id), None)

@@ -105,6 +105,7 @@ ENTITY_STYLES = {
 }
 
 MSG_INDENT = 3
+SCROLL_OFF = 3
 QUOTE_COLOR_SHIFT = 16
 EDITED_GLYPH = "✎"
 KIND_LABELS = {"recording": "video note", "animation": "GIF"}
@@ -950,6 +951,9 @@ class ChatView:
 class MsgView:
     reserved = 0
     top = 1
+    last_chat = 0
+    last_y: Mapping[int, int] = MappingProxyType({})
+    last_at_bottom = True
     msg_notes: Mapping[int, list[str]] = MappingProxyType({})
 
     def __init__(
@@ -1155,102 +1159,113 @@ class MsgView:
         block.append([("▎", color), (content, DIM)])
         return block
 
-    def _collect_msgs_to_draw(
+    def _msg_block(
+        self, pos: int, current_msg_idx: int, msgs: list[tuple[int, dict[str, Any]]]
+    ) -> tuple[list[Line], bool, int, int, Line | None]:
+        msg_idx, msg = msgs[pos]
+        proxy = MsgProxy(msg)
+        older = MsgProxy(msgs[pos + 1][1]) if pos + 1 < len(msgs) else None
+        show_name = (
+            older is None
+            or older.date.date() != proxy.date.date()
+            or older.sender_id != proxy.sender_id
+            or is_service(older)
+        )
+        selected = msg_idx == current_msg_idx
+        body, user = self._msg_rows(proxy, selected)
+        name_row = self._name_row(user)
+        color = name_color(user, self.model.is_me(proxy.sender_id))
+        rows = [name_row] + body if show_name and name_row else body
+        return rows, selected, msg["id"], color, name_row
+
+    def _msg_blocks(
+        self, current_msg_idx: int, msgs: list[tuple[int, dict[str, Any]]], need: int
+    ) -> list[tuple[list[Line], bool, int, int, Line | None]]:
+        sel = next((p for p, (i, _) in enumerate(msgs) if i == current_msg_idx), None)
+        if sel is None:
+            return []
+        rendered = {sel: self._msg_block(sel, current_msg_idx, msgs)}
+        for step in (-1, 1):
+            pos, height = sel + step, 0
+            while 0 <= pos < len(msgs) and height < need:
+                rendered[pos] = self._msg_block(pos, current_msg_idx, msgs)
+                height += len(rendered[pos][0])
+                pos += step
+        today = date.today()
+        blocks: list[tuple[list[Line], bool, int, int, Line | None]] = []
+        newer_day: date | None = None
+        for pos in sorted(rendered):
+            day = MsgProxy(msgs[pos][1]).date.date()
+            if newer_day is not None and day != newer_day:
+                blocks.append(
+                    (self._day_separator(newer_day, today), False, -1, -1, None)
+                )
+            newer_day = day
+            blocks.append(rendered[pos])
+        if newer_day is not None:
+            blocks.append((self._day_separator(newer_day, today), False, -1, -1, None))
+        blocks.reverse()
+        return blocks
+
+    def _place_msgs(
         self,
         current_msg_idx: int,
         msgs: list[tuple[int, dict[str, Any]]],
-        min_msg_padding: int,
+        chat_id: int,
     ) -> list[tuple[list[Line], bool, int, int]]:
-        """
-        Tries to collect list of messages that will satisfy `min_msg_padding`
-        theshold. Long messages could prevent other messages from displaying on
-        the screen. In order to prevent scenario when *selected* message moved
-        out from the visible area of the screen by some long messages, this
-        function will remove message one by one from the start until selected
-        message could be visible on the screen.
-        """
-        selected_item_idx: int | None = None
-        collected_items: list[tuple[list[Line], bool, int, int]] = []
-        screen_overflow = False
-        today = date.today()
-        proxies = [MsgProxy(msg) for _, msg in msgs]
-        rendered: dict[int, tuple[list[Line], str]] = {}
-        for ignore_before in range(len(msgs)):
-            if selected_item_idx is not None:
-                break
-            collected_items = []
-            screen_overflow = False
-            line_num = self.body_h
-            top: tuple[int, Line | None, bool] | None = None
-            newer_day: date | None = None
-            for pos in range(ignore_before, len(msgs)):
-                msg_idx = msgs[pos][0]
-                is_selected_msg = current_msg_idx == msg_idx
-                msg_proxy = proxies[pos]
-                older = proxies[pos + 1] if pos + 1 < len(msgs) else None
-                day = msg_proxy.date.date()
-                if newer_day is not None and day != newer_day:
-                    line_num -= 1
-                    if line_num < self.top:
-                        screen_overflow = True
-                        break
-                    collected_items.append(
-                        (self._day_separator(newer_day, today), False, line_num, -1)
-                    )
-                newer_day = day
-                show_name = (
-                    older is None
-                    or older.date.date() != day
-                    or older.sender_id != msg_proxy.sender_id
-                    or is_service(older)
-                )
-                if pos not in rendered:
-                    rendered[pos] = self._msg_rows(msg_proxy, is_selected_msg)
-                body, user = rendered[pos]
-                name_row = self._name_row(user)
-                mine = self.model.is_me(msg_proxy.sender_id)
-                color = name_color(user, mine)
-                rows = [name_row] + body if show_name and name_row else body
-                if line_num - len(rows) < self.top:
-                    screen_overflow = True
-                    visible = line_num - self.top
-                    if visible > 0 and not is_selected_msg:
-                        if name_row and visible > 1:
-                            preview = [name_row] + body[-(visible - 1) :]
-                        else:
-                            preview = body[-visible:]
-                        collected_items.append((preview, False, self.top, color))
-                    break
-                line_num -= len(rows)
-                top = (len(collected_items), name_row, rows is body)
-                collected_items.append((rows, is_selected_msg, line_num, color))
-                if is_selected_msg:
-                    selected_item_idx = len(collected_items) - 1
-            if top is not None:
-                idx, name_row, nameless = top
-                rows, is_selected_msg, line_num_top, color = collected_items[idx]
-                is_last = idx == len(collected_items) - 1
-                if nameless and name_row and is_last:
-                    if line_num_top > self.top:
-                        line_num_top -= 1
-                        rows = [name_row] + rows
-                    elif not is_selected_msg:
-                        rows = [name_row] + rows[1:]
-                    collected_items[idx] = (rows, is_selected_msg, line_num_top, color)
-            if newer_day is not None and not screen_overflow and line_num > self.top:
-                collected_items.append(
-                    (self._day_separator(newer_day, today), False, line_num - 1, -1)
-                )
-            if (
-                # ignore first and last msg
-                selected_item_idx not in (0, len(msgs) - 1, None)
-                and selected_item_idx is not None
-                and len(collected_items) - 1 - selected_item_idx < min_msg_padding
-                and screen_overflow
-            ):
-                selected_item_idx = None
-
-        return collected_items
+        top, bottom = self.top, self.body_h
+        area = bottom - top
+        blocks = self._msg_blocks(current_msg_idx, msgs, area)
+        sel = next((i for i, block in enumerate(blocks) if block[1]), None)
+        if sel is None:
+            return []
+        heights = [len(block[0]) for block in blocks]
+        sel_h = min(heights[sel], area)
+        same_chat = self.last_chat == chat_id
+        last = self.last_y if same_chat else {}
+        margin = min(SCROLL_OFF, max((area - sel_h) // 2, 0))
+        lowest = bottom - margin - sel_h
+        follow = False
+        if config.MSG_SCROLL == "center":
+            y = top + (area - sel_h) // 2
+        elif (prev := last.get(blocks[sel][2])) is not None:
+            y = min(max(prev, top + margin), max(lowest, top))
+            follow = self.last_at_bottom
+        else:
+            y = top + (area - sel_h) // 2
+        ys = [0] * len(blocks)
+        ys[sel] = y
+        for i in range(sel - 1, -1, -1):
+            ys[i] = ys[i + 1] - heights[i]
+        for i in range(sel + 1, len(blocks)):
+            ys[i] = ys[i - 1] + heights[i - 1]
+        shift = bottom - (ys[-1] + heights[-1])
+        if shift < 0 and follow:
+            shift = -min(-shift, max(ys[sel] - top - margin, 0))
+        if shift > 0 or (shift < 0 and follow):
+            ys = [value + shift for value in ys]
+        placed: list[tuple[list[Line], bool, int, int]] = []
+        first_msg = True
+        for (rows, selected, msg_id, color, name_row), y_top in zip(blocks, ys):
+            rows = rows[:area]
+            end = y_top + len(rows)
+            if end <= top or y_top >= bottom:
+                continue
+            clipped = y_top < top
+            if clipped:
+                rows = rows[top - y_top :]
+                y_top = top
+            if end > bottom:
+                rows = rows[: bottom - y_top]
+            if first_msg and msg_id != -1:
+                first_msg = False
+                if name_row and rows[0] is not name_row and not selected:
+                    rows = [name_row] + rows[1:]
+            placed.append((rows, selected, y_top, color))
+        self.last_chat = chat_id
+        self.last_y = {block[2]: y for block, y in zip(blocks, ys) if block[2] != -1}
+        self.last_at_bottom = ys[-1] + heights[-1] <= bottom and msgs[0][0] == 0
+        return placed
 
     def _note_rows(self, notes: list[str]) -> list[Line]:
         width = self.w - 1 - MSG_INDENT
@@ -1274,7 +1289,6 @@ class MsgView:
         self,
         current_msg_idx: int,
         msgs: list[tuple[int, dict[str, Any]]],
-        min_msg_padding: int,
         chat: dict[str, Any],
         notes: list[tuple[int | None, str]] | None = None,
         pinned: str = "",
@@ -1288,9 +1302,7 @@ class MsgView:
         self.msg_notes = msg_notes
         note_rows = self._note_rows([t for i, t in notes or [] if i is None])
         self.reserved = len(note_rows)
-        msgs_to_draw = self._collect_msgs_to_draw(
-            current_msg_idx, msgs, min_msg_padding
-        )
+        msgs_to_draw = self._place_msgs(current_msg_idx, msgs, chat["id"])
         if note_rows:
             msgs_to_draw.append((note_rows, False, self.body_h, -1))
 

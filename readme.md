@@ -267,6 +267,10 @@ CHAT_LIST_IN_MSGS = True
 # chat list width next to messages, in percent of the screen (0-80, 0 hides it)
 CHAT_LIST_WIDTH = 25
 
+# how msgs scroll: "smooth" scrolls only near the edges, "center" keeps the
+# selected msg in the middle; "toggle msg scroll" in ; switches them
+MSG_SCROLL = "smooth"
+
 # lines per chat in the chat list: 2 puts the preview under the title, 1 is compact
 CHAT_ROWS = 2
 

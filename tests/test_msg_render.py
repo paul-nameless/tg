@@ -229,7 +229,7 @@ class MsgRowsTest(unittest.TestCase):
         msg = text_msg("\n".join(str(i) for i in range(50)))
         view = self.view(height=10)
         self.assertEqual(len(self.rows(view, msg, selected=True)), 8)
-        items = view._collect_msgs_to_draw(0, [(0, msg.msg)], 0)
+        items = view._place_msgs(0, [(0, msg.msg)], 0)
         self.assertEqual([(len(r), line) for r, _, line, _ in items], [(9, 1)])
 
 
@@ -307,7 +307,7 @@ class CollectTest(unittest.TestCase):
             msg["sender_id"] = {"user_id": sender}
             msgs.append((i, msg))
         with patch.object(config, "TODAY_LABEL", "Today"):
-            items = view._collect_msgs_to_draw(0, msgs, 0)
+            items = view._place_msgs(0, msgs, 0)
         lines = []
         for rows, _, line, _ in sorted(items, key=lambda item: item[2]):
             lines += [
@@ -369,9 +369,78 @@ class CollectOnceTest(unittest.TestCase):
             return rows(msg_proxy, is_selected)
 
         view._msg_rows = counted
-        items = view._collect_msgs_to_draw(20, msgs, 0)
+        items = view._place_msgs(20, msgs, 0)
         self.assertTrue(any(selected for _, selected, _, _ in items))
         self.assertEqual(len(calls), len(set(calls)))
+
+
+class ScrollTest(unittest.TestCase):
+    def view(self) -> MsgView:
+        view = MsgView.__new__(MsgView)
+        view.h, view.w = 12, 60
+        view.model = MagicMock()
+        view.model.users.get_user_label.side_effect = lambda s: f"U{s}"
+        view._get_flags = lambda msg_proxy: ""
+        return view
+
+    def msgs(self, count: int, lines: int = 1) -> list[tuple[int, dict[str, Any]]]:
+        result = []
+        for i in range(count):
+            msg = text_msg("\n".join(f"m{i}.{j}" for j in range(lines))).msg
+            msg["id"] = 1000 - i
+            msg["sender_id"] = {"user_id": i % 2}
+            result.append((i, msg))
+        return result
+
+    def screen(self, items: list[tuple[list[Any], bool, int, int]]) -> list[str]:
+        lines = []
+        for rows, _, line, _ in sorted(items, key=lambda item: item[2]):
+            lines += [" ".join(row_text(row).split()) for row in rows]
+        return lines
+
+    def test_smooth_keeps_the_view_until_the_margin(self) -> None:
+        view, msgs = self.view(), self.msgs(40)
+        first = self.screen(view._place_msgs(0, msgs, 7))
+        self.assertEqual(self.screen(view._place_msgs(1, msgs, 7)), first)
+        for i in range(2, 8):
+            view._place_msgs(i, msgs, 7)
+        self.assertGreaterEqual(view.last_y[msgs[7][1]["id"]], view.top + 3)
+
+    def test_new_msg_shows_when_the_newest_was_visible(self) -> None:
+        view, msgs = self.view(), self.msgs(40)
+        view._place_msgs(2, msgs, 7)
+        newer = self.msgs(41)
+        newer[0][1]["id"] = 2000
+        shifted = [(i + 1, msg) for i, msg in msgs]
+        screen = self.screen(view._place_msgs(3, [(0, newer[0][1]), *shifted], 7))
+        self.assertTrue(any("m0.0" in line for line in screen[-2:]))
+
+    def test_jump_from_the_bottom_lands_in_the_middle(self) -> None:
+        view, msgs = self.view(), self.msgs(40)
+        view._place_msgs(0, msgs, 7)
+        view._place_msgs(20, msgs, 7)
+        area = view.body_h - view.top
+        middle = view.top + (area - 2) // 2
+        self.assertEqual(view.last_y[msgs[20][1]["id"]], middle)
+
+    def test_top_msg_keeps_its_name_when_cut(self) -> None:
+        view, msgs = self.view(), self.msgs(40, lines=4)
+        items = view._place_msgs(6, msgs, 7)
+        top_rows = min(items, key=lambda item: item[2])[0]
+        self.assertTrue(row_text(top_rows[0]).strip().startswith("U"))
+
+    def test_renders_only_what_fits(self) -> None:
+        view, msgs = self.view(), self.msgs(300)
+        calls: list[int] = []
+        rows = view._msg_rows
+
+        def counted(msg_proxy: MsgProxy, is_selected: bool) -> Any:
+            calls.append(msg_proxy.msg_id)
+            return rows(msg_proxy, is_selected)
+
+        view._msg_rows = counted
+        view._place_msgs(150, msgs, 7)
+        self.assertLess(len(calls), 40)
 
 
 if __name__ == "__main__":

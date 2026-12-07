@@ -53,6 +53,7 @@ class Model:
         self.downloads: dict[int, tuple[int, int]] = {}
         self.selected: dict[int, list[int]] = defaultdict(list)
         self.copied_msgs: tuple[int, list[int]] = (0, [])
+        self.min_keep = 0
         self.pinned: dict[int, dict[str, Any] | None] = {}
         self.pinned_gen: dict[int, int] = defaultdict(int)
         self.detached: set[int] = set()
@@ -270,7 +271,7 @@ class Model:
         if chat_id in self.loading or self.is_playing(chat_id):
             return
         cursor = self.msgs.current_msgs.get(chat_id, 0)
-        keep = max(KEEP_MSGS, cursor + KEEP_OLDER)
+        keep = max(KEEP_MSGS, self.min_keep, cursor + KEEP_OLDER)
         if cap is not None and keep > cap:
             keep = KEEP_MSGS
         if self.msgs.trim(chat_id, keep, slack):

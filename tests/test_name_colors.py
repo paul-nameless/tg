@@ -41,7 +41,7 @@ class NameColorTest(unittest.TestCase):
             msg["sender_id"] = {"user_id": sender}
             msgs.append((i, msg))
         with patch.object(config, "MY_COLOR", 28):
-            items = view._collect_msgs_to_draw(0, msgs, 0)
+            items = view._place_msgs(0, msgs, 0)
         colors = [color for rows, _, _, color in items if len(rows) > 1]
         self.assertEqual(sorted(colors), sorted([28, get_color_by_str("Paul")]))
 
