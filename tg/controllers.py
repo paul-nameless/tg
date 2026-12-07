@@ -328,6 +328,30 @@ class Controller:
         title = self.model.chats.title_of(to_chat_id)
         self.present_info(f"Forwarded {len(msg_ids)} msg(s) to {title}")
 
+    @bind(msg_handler, ["P"])
+    def jump_to_pinned_msg(self) -> None:
+        """Jump to the pinned msg, loading msgs around it"""
+        chat_id = self.model.chats.id_by_index(self.model.current_chat)
+        if not chat_id:
+            return
+        self.present_info("Loading pinned msg…")
+        Thread(target=self._jump_to_pinned, args=(chat_id,), daemon=True).start()
+
+    def _jump_to_pinned(self, chat_id: int) -> None:
+        pinned = self.model.fetch_pinned(chat_id)
+        if not pinned:
+            return self.present_info("No pinned msg")
+        if chat_id != self.model.current_chat_id:
+            return None
+        if not self.model.jump_to_msg(chat_id, pinned["id"]):
+            if chat_id != self.model.current_chat_id:
+                return None
+            if self.model.is_playing(chat_id):
+                return self.present_error("Stop the player to jump to the pinned msg")
+            return self.present_error("Can't load the pinned msg")
+        self.present_info("Pinned msg")
+        return self.render_msgs()
+
     @bind(msg_handler, ["y"])
     def yank_msgs(self) -> None:
         """Copy msgs to clipboard and internal buffer to forward"""
@@ -1445,8 +1469,13 @@ class Controller:
         chat = self.model.chats.chats[self.model.current_chat]
         self.hooks.request(chat)
         notes = self.hooks.note(chat["id"])
+        pinned_msg = self.model.pinned_msg(chat["id"])
+        pinned = ""
+        if pinned_msg:
+            pinned = parse_content(MsgProxy(pinned_msg), self.model.users)
+            pinned = " ".join(pinned.split())
         self.view.msgs.draw(
-            current_msg_idx, msgs, MSGS_LEFT_SCROLL_THRESHOLD, chat, notes
+            current_msg_idx, msgs, MSGS_LEFT_SCROLL_THRESHOLD, chat, notes, pinned
         )
 
     def chat_by_id(self, chat_id: int) -> dict[str, Any] | None:

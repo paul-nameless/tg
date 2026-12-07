@@ -958,6 +958,7 @@ class ChatView:
 
 class MsgView:
     reserved = 0
+    top = 1
     msg_notes: Mapping[int, list[str]] = MappingProxyType({})
 
     def __init__(
@@ -1119,8 +1120,8 @@ class MsgView:
         reactions = reactions_line(msg_proxy.reactions)
         reaction_rows = wrap_spans(reactions, body_width) if reactions else []
         reaction_rows = buttons_rows(msg_buttons(msg_proxy), body_width) + reaction_rows
-        reaction_rows = reaction_rows[: max(self.body_h - 3, 0)]
-        pane_limit = self.body_h - 2 - len(reaction_rows)
+        reaction_rows = reaction_rows[: max(self.body_h - 2 - self.top, 0)]
+        pane_limit = self.body_h - 1 - self.top - len(reaction_rows)
         limit = config.MSG_MAX_LINES if not is_selected else None
         if limit is None or limit > pane_limit:
             limit = pane_limit
@@ -1199,7 +1200,7 @@ class MsgView:
                 day = msg_proxy.date.date()
                 if newer_day is not None and day != newer_day:
                     line_num -= 1
-                    if line_num < 1:
+                    if line_num < self.top:
                         screen_overflow = True
                         break
                     collected_items.append(
@@ -1219,15 +1220,15 @@ class MsgView:
                 mine = self.model.is_me(msg_proxy.sender_id)
                 color = name_color(user, mine)
                 rows = [name_row] + body if show_name and name_row else body
-                if line_num - len(rows) < 1:
+                if line_num - len(rows) < self.top:
                     screen_overflow = True
-                    visible = line_num - 1
+                    visible = line_num - self.top
                     if visible > 0 and not is_selected_msg:
                         if name_row and visible > 1:
                             preview = [name_row] + body[-(visible - 1) :]
                         else:
                             preview = body[-visible:]
-                        collected_items.append((preview, False, 1, color))
+                        collected_items.append((preview, False, self.top, color))
                     break
                 line_num -= len(rows)
                 top = (len(collected_items), name_row, rows is body)
@@ -1239,13 +1240,13 @@ class MsgView:
                 rows, is_selected_msg, line_num_top, color = collected_items[idx]
                 is_last = idx == len(collected_items) - 1
                 if nameless and name_row and is_last:
-                    if line_num_top > 1:
+                    if line_num_top > self.top:
                         line_num_top -= 1
                         rows = [name_row] + rows
                     elif not is_selected_msg:
                         rows = [name_row] + rows[1:]
                     collected_items[idx] = (rows, is_selected_msg, line_num_top, color)
-            if newer_day is not None and not screen_overflow and line_num > 1:
+            if newer_day is not None and not screen_overflow and line_num > self.top:
                 collected_items.append(
                     (self._day_separator(newer_day, today), False, line_num - 1, -1)
                 )
@@ -1285,8 +1286,10 @@ class MsgView:
         min_msg_padding: int,
         chat: dict[str, Any],
         notes: list[tuple[int | None, str]] | None = None,
+        pinned: str = "",
     ) -> None:
         self.win.erase()
+        self.top = 2 if pinned and self.h > 6 else 1
         msg_notes: dict[int, list[str]] = {}
         for msg_id, text in notes or []:
             if msg_id is not None:
@@ -1316,6 +1319,10 @@ class MsgView:
                     column += string_len_dwc(text)
 
         self.win.addstr(0, 0, self._msg_title(chat), get_color(cyan, -1) | bold)
+        if self.top > 1:
+            mark = config.CHAT_FLAGS.get("pinned", icons.CHAT_FLAGS["pinned"])
+            label = truncate_to_len(f"{mark} {pinned}", max(self.w - 2, 0))
+            self.win.addstr(1, 0, label, get_color(cyan, -1) | curses.A_DIM)
 
         self._refresh()
 

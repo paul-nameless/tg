@@ -43,6 +43,9 @@ def update_message_content(controller: Controller, update: dict[str, Any]) -> No
     chat_id = update["chat_id"]
     message_id = update["message_id"]
     controller.model.msgs.update_msg(chat_id, message_id, content=update["new_content"])
+    pinned = controller.model.pinned.get(chat_id)
+    if pinned and pinned["id"] == message_id:
+        pinned["content"] = update["new_content"]
 
     current_chat_id = controller.model.current_chat_id
     if current_chat_id == chat_id:
@@ -110,6 +113,8 @@ def update_message_edited(controller: Controller, update: dict[str, Any]) -> Non
 @update_handler("updateNewMessage")
 def update_new_message(controller: Controller, update: dict[str, Any]) -> None:
     msg = MsgProxy(update["message"])
+    if msg.msg["content"]["@type"] == "messagePinMessage":
+        controller.model.forget_pinned(msg.chat_id)
     controller.model.add_new_msg(msg.chat_id, msg.msg)
     current_chat_id = controller.model.current_chat_id
     if current_chat_id == msg.chat_id:
@@ -302,6 +307,18 @@ def update_delete_messages(controller: Controller, update: dict[str, Any]) -> No
     chat_id = update["chat_id"]
     msg_ids = update["message_ids"]
     controller.model.msgs.remove_messages(chat_id, msg_ids)
+    for msg_id in msg_ids:
+        controller.model.forget_pinned(chat_id, msg_id)
+    controller.render_msgs_of(chat_id)
+
+
+@update_handler("updateMessageIsPinned")
+def update_message_is_pinned(controller: Controller, update: dict[str, Any]) -> None:
+    chat_id = update["chat_id"]
+    controller.model.forget_pinned(chat_id)
+    controller.model.msgs.update_msg(
+        chat_id, update["message_id"], is_pinned=update["is_pinned"]
+    )
     controller.render_msgs_of(chat_id)
 
 

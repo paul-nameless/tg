@@ -430,6 +430,9 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def get_chat_pinned_message(self, chat_id: int) -> AsyncResult:
+        return self._send_data({"@type": "getChatPinnedMessage", "chat_id": chat_id})
+
     def forward_messages(
         self,
         chat_id: int,

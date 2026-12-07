@@ -34,6 +34,7 @@ RETRY_DELAY = 5
 KEEP_MSGS = 100
 KEEP_OLDER = 50
 KEEP_MAX = 1000
+WINDOW = 50
 
 
 class Model:
@@ -50,6 +51,10 @@ class Model:
         self.downloads: dict[int, tuple[int, int]] = {}
         self.selected: dict[int, list[int]] = defaultdict(list)
         self.copied_msgs: tuple[int, list[int]] = (0, [])
+        self.pinned: dict[int, dict[str, Any] | None] = {}
+        self.pinned_gen: dict[int, int] = defaultdict(int)
+        self.detached: set[int] = set()
+        self.held: dict[int, dict[int, dict[str, Any]]] = defaultdict(dict)
         self.loading: set[int] = set()
         self.history_end: set[int] = set()
         self.local_end: dict[int, int] = {}
@@ -58,6 +63,115 @@ class Model:
         self.on_msgs_loaded: Callable[[], None] = lambda: None
         self.msgs.on_loaded = lambda: self.on_msgs_loaded()
         self.users.chat_title = self.chats.title_of
+
+    def pinned_msg(self, chat_id: int) -> dict[str, Any] | None:
+        if chat_id in self.pinned:
+            return self.pinned[chat_id]
+        self.pinned[chat_id] = None
+        gen = self.pinned_gen[chat_id]
+        Thread(target=self._load_pinned, args=(chat_id, gen), daemon=True).start()
+        return None
+
+    def fetch_pinned(self, chat_id: int) -> dict[str, Any] | None:
+        result = self.tg.get_chat_pinned_message(chat_id)
+        try:
+            result.wait(timeout=SERVER_TIMEOUT)
+        except TimeoutError:
+            return None
+        return result_update(result) or None
+
+    def _load_pinned(self, chat_id: int, gen: int) -> None:
+        msg = self.fetch_pinned(chat_id)
+        if msg and self.pinned_gen[chat_id] == gen:
+            self.pinned[chat_id] = msg
+            self.on_msgs_loaded()
+
+    def forget_pinned(self, chat_id: int, msg_id: int | None = None) -> None:
+        pinned = self.pinned.get(chat_id)
+        if msg_id is None or (pinned and pinned["id"] == msg_id):
+            self.pinned_gen[chat_id] += 1
+            self.pinned.pop(chat_id, None)
+
+    def is_playing(self, chat_id: int) -> bool:
+        return chat_id in (key[0] for key in (self.playing, self.pending_play) if key)
+
+    def jump_to_msg(self, chat_id: int, msg_id: int) -> bool:
+        if self.msgs.jump_to_msg_by_id(chat_id, msg_id):
+            return True
+        if self.is_playing(chat_id):
+            return False
+        try:
+            msgs = self.msgs._history(
+                chat_id,
+                False,
+                from_message_id=msg_id,
+                offset=-WINDOW // 2,
+                limit=WINDOW,
+            )
+        except (TimeoutError, RuntimeError):
+            log.exception("Loading msgs around %s in chat %s failed", msg_id, chat_id)
+            return False
+        if not any(msg["id"] == msg_id for msg in msgs):
+            return False
+        with self.msgs.lock:
+            if chat_id != self.current_chat_id or self.is_playing(chat_id):
+                return False
+            self.msgs.replace(chat_id, msgs, msg_id)
+            self.history_end.discard(chat_id)
+            self.local_end.pop(chat_id, None)
+            self.held.pop(chat_id, None)
+            if self._has_newest(chat_id):
+                self.detached.discard(chat_id)
+            else:
+                self.detached.add(chat_id)
+        return True
+
+    def _has_newest(self, chat_id: int) -> bool:
+        chat = next((c for c in self.chats.chats if c["id"] == chat_id), None)
+        last = (chat or {}).get("last_message") or {}
+        ids = self.msgs.msg_ids[chat_id]
+        return bool(ids) and last.get("id", 0) <= ids[0]
+
+    def reattach(self, chat_id: int) -> None:
+        if chat_id in self.detached:
+            self.detached.discard(chat_id)
+            self.held.pop(chat_id, None)
+            self.msgs.drop(chat_id)
+            self.history_end.discard(chat_id)
+            self.local_end.pop(chat_id, None)
+
+    def _load_newer(self, chat_id: int) -> None:
+        try:
+            with self.msgs.lock:
+                ids = self.msgs.msg_ids[chat_id]
+                newest = ids[0] if ids else 0
+                epoch = self.msgs.epoch[chat_id]
+            if not newest:
+                self.detached.discard(chat_id)
+                return
+            msgs = self.msgs._history(
+                chat_id, False, from_message_id=newest, offset=-WINDOW, limit=WINDOW + 1
+            )
+            newer = [msg for msg in msgs if msg["id"] > newest]
+            with self.msgs.lock:
+                if self.msgs.epoch[chat_id] != epoch:
+                    return
+                self.msgs.add_newer(chat_id, newer)
+                if not newer or self._has_newest(chat_id):
+                    self.detached.discard(chat_id)
+                    held = self.held.pop(chat_id, {})
+                    loaded = self.msgs.msgs[chat_id]
+                    fresh = [msg for i, msg in held.items() if i not in loaded]
+                    self.msgs.add_newer(chat_id, fresh)
+        except Exception:
+            log.exception("Loading newer messages of chat %s failed", chat_id)
+            self.retry_at[chat_id] = time.monotonic() + RETRY_DELAY
+            retry = Timer(RETRY_DELAY, self.on_msgs_loaded)
+            retry.daemon = True
+            retry.start()
+        finally:
+            self.loading.discard(chat_id)
+            self.on_msgs_loaded()
 
     def get_me(self) -> dict[str, Any]:
         return self.users.get_me()
@@ -91,6 +205,7 @@ class Model:
             return []
         left, self.shown_chat = self.shown_chat, chat_id
         if left is not None and left != chat_id:
+            self.reattach(left)
             self.trim_msgs(left)
         msgs_left = page_size - 1 - current_position
         offset = max(msgs_left_scroll_threshold - msgs_left, 0)
@@ -117,7 +232,12 @@ class Model:
         short = offset + limit > len(self.msgs.msg_ids[chat_id])
         waiting = time.monotonic() < self.retry_at.get(chat_id, 0)
         idle = chat_id not in self.loading and chat_id not in self.history_end
-        if short and idle and not waiting:
+        near_newest = current_position < msgs_left_scroll_threshold
+        if chat_id in self.detached and near_newest and not waiting:
+            if chat_id not in self.loading:
+                self.loading.add(chat_id)
+                Thread(target=self._load_newer, args=(chat_id,), daemon=True).start()
+        elif short and idle and not waiting:
             self.loading.add(chat_id)
             Thread(
                 target=self._load_from_server,
@@ -127,10 +247,7 @@ class Model:
         return msgs
 
     def trim_msgs(self, chat_id: int, slack: int = 0, cap: int | None = None) -> None:
-        playing = chat_id in (
-            key[0] for key in (self.playing, self.pending_play) if key
-        )
-        if chat_id in self.loading or playing:
+        if chat_id in self.loading or self.is_playing(chat_id):
             return
         cursor = self.msgs.current_msgs.get(chat_id, 0)
         keep = max(KEEP_MSGS, cursor + KEEP_OLDER)
@@ -141,6 +258,12 @@ class Model:
             self.local_end.pop(chat_id, None)
 
     def add_new_msg(self, chat_id: int, msg: dict[str, Any]) -> None:
+        with self.msgs.lock:
+            if chat_id in self.detached and msg.get("is_outgoing"):
+                self.reattach(chat_id)
+            if chat_id in self.detached:
+                self.held[chat_id][msg["id"]] = msg
+                return
         shown = chat_id in (self.current_chat_id, self.shown_chat)
         if shown or chat_id in self.loading or self.msgs.msg_ids.get(chat_id):
             self.msgs.add_message(chat_id, msg)
@@ -192,6 +315,9 @@ class Model:
     def jump_bottom(self) -> bool:
         res = False
         if chat_id := self.chats.id_by_index(self.current_chat):
+            if chat_id in self.detached:
+                self.reattach(chat_id)
+                return True
             res = self.msgs.jump_bottom(chat_id)
         self.view_current_msg()
         return res
@@ -646,6 +772,37 @@ class MsgModel:
         self.replies: dict[tuple[int, int], dict[str, Any]] = {}
         self.fetching: set[tuple[int, int]] = set()
         self.on_loaded: Callable[[], None] = lambda: None
+        self.epoch: dict[int, int] = defaultdict(int)
+
+    def replace(self, chat_id: int, msgs: list[dict[str, Any]], current: int) -> None:
+        with self.lock:
+            self.drop(chat_id)
+            for msg in msgs:
+                self.msgs[chat_id][msg["id"]] = msg
+            ids = sorted(self.msgs[chat_id], reverse=True)
+            self.msg_ids[chat_id] = ids
+            self.current_msgs[chat_id] = ids.index(current) if current in ids else 0
+
+    def drop(self, chat_id: int) -> None:
+        with self.lock:
+            self.epoch[chat_id] += 1
+            self.msgs[chat_id] = {}
+            self.msg_ids[chat_id] = []
+            self.current_msgs[chat_id] = 0
+            for key in [key for key in list(self.replies) if key[0] == chat_id]:
+                self.replies.pop(key, None)
+
+    def add_newer(self, chat_id: int, msgs: list[dict[str, Any]]) -> None:
+        if not msgs:
+            return
+        with self.lock:
+            ids = self.msg_ids[chat_id]
+            selected = ids[self.current_msgs[chat_id]] if ids else None
+            for msg in msgs:
+                self.msgs[chat_id][msg["id"]] = msg
+            self.msg_ids[chat_id] = sorted(self.msgs[chat_id], reverse=True)
+            if selected is not None:
+                self.current_msgs[chat_id] = self.msg_ids[chat_id].index(selected)
 
     def jump_to_msg_by_id(self, chat_id: int, msg_id: int) -> bool:
         ids = self.msg_ids[chat_id]
@@ -856,9 +1013,13 @@ class MsgModel:
     ) -> list[dict[str, Any]] | None:
         if offset + limit <= len(self.msg_ids[chat_id]):
             return None
+        epoch = self.epoch[chat_id]
         msgs = self._fetch_msgs_until_limit(chat_id, offset, offset + limit, only_local)
-        for msg in msgs:
-            self.add_message(chat_id, msg)
+        with self.lock:
+            if self.epoch[chat_id] != epoch:
+                return None
+            for msg in msgs:
+                self.add_message(chat_id, msg)
         return msgs
 
     def local_msgs(
