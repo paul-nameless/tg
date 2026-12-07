@@ -1,6 +1,8 @@
+import json
 import logging
 import os
 import shlex
+import subprocess
 import time
 import unicodedata
 from collections.abc import Callable
@@ -12,7 +14,7 @@ from threading import Thread, Timer
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
 
-from tg import colors, config, views
+from tg import colors, commands, config, views
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.hooks import Hooks
 from tg.input import Editor, emojis
@@ -389,6 +391,61 @@ class Controller:
         config.MSG_SCROLL = "smooth" if config.MSG_SCROLL == "center" else "center"
         self.present_info(f"Scroll: {config.MSG_SCROLL}")
         self.render_msgs()
+
+    def run_custom(self, spec: dict[str, Any]) -> None:
+        chat_id = self.model.chats.id_by_index(self.model.current_chat)
+        chat = self.chat_by_id(chat_id) if chat_id else None
+        data = commands.payload(self.model, chat) if chat else None
+        if data is None:
+            return self.present_error("No msg to run the command on")
+        stdin = json.dumps(data)
+        env = commands.env(data)
+        if spec.get("background", True) is not False:
+            self.present_info(f"Running {spec['name']}…")
+            Thread(
+                target=self._run_custom, args=(spec, stdin, env, data), daemon=True
+            ).start()
+            return None
+        with NamedTemporaryFile("w", suffix=".json") as f, suspend(self.view) as s:
+            f.write(stdin)
+            f.flush()
+            run_env = {**env, "TG_JSON": f.name}
+            proc = subprocess.run(spec["cmd"], shell=True, env=run_env, check=False)
+            if proc.returncode:
+                s.call("printf 'Press Enter to go back to tg'; read _")
+        return None
+
+    def _run_custom(
+        self, spec: dict[str, Any], stdin: str, env: dict[str, str], data: dict
+    ) -> None:
+        name = spec["name"]
+        try:
+            code, out, err = commands.run(spec, stdin, env)
+        except subprocess.TimeoutExpired:
+            return self.present_error(f"{name} timed out")
+        except (OSError, ValueError) as error:
+            return self.present_error(f"{name} failed: {error}")
+        notes = []
+        for line in out.split("\n"):
+            if not (action := commands.parse_action(line)):
+                continue
+            kind, msg_id, text = action
+            if kind == "note":
+                notes.append((msg_id or data["msg"]["id"], text))
+            elif kind == "error":
+                self.present_error(text)
+            else:
+                self.present_info(text)
+        if notes:
+            self.hooks.add_notes(data["chat"]["id"], notes)
+        if code:
+            reason = [commands.clean(x) for x in err.split("\n") if commands.clean(x)]
+            return self.present_error(
+                f"{name} failed: {(reason or [f'exit {code}'])[-1]}"
+            )
+        if not out.strip():
+            self.present_info(f"{name} done")
+        return None
 
     def pick_pin(self, pins: list[dict[str, Any]]) -> dict[str, Any] | None:
         chat = self.model.chats.chats[self.model.current_chat]
@@ -1674,7 +1731,7 @@ if PALETTE_KEY:
     bind(msg_handler, [PALETTE_KEY])(Controller.msg_commands)
 
 
-def bind_msg_keys(keys: dict[str, str]) -> None:
+def bind_msg_keys(keys: dict[str, str], setting: str = "MSG_KEYS") -> None:
     named = {f.__name__: f for f in msg_handler.values()} | unbound_msg_commands
     for key, name in (keys if isinstance(keys, dict) else {}).items():
         fun = named.get(name.replace(" ", "_")) if isinstance(name, str) else None
@@ -1689,7 +1746,7 @@ def bind_msg_keys(keys: dict[str, str]) -> None:
             taken += [k for k in chat_handler if k != key]
         clash = valid and any(k.startswith(key) or key.startswith(k) for k in taken)
         if fun is None or not valid or clash:
-            log.warning("MSG_KEYS: can't bind %r to %r", key, name)
+            log.warning("%s: can't bind %r to %r", setting, key, name)
             continue
         if old := msg_handler.get(key):
             unbound_msg_commands.setdefault(old.__name__, old)
@@ -1698,6 +1755,26 @@ def bind_msg_keys(keys: dict[str, str]) -> None:
             views.MULTICHAR_KEYBINDINGS.append(key)
 
 
+def register_commands(specs: list[dict[str, Any]]) -> None:
+    for spec in specs if isinstance(specs, list) else []:
+        name = commands.spec_name(spec)
+        taken = {f.__name__ for f in msg_handler.values()} | set(unbound_msg_commands)
+        if name is None or name in taken:
+            log.warning("COMMANDS: skipping %r", spec)
+            continue
+
+        def run(self: "Controller", _: int, spec: dict[str, Any] = spec) -> None:
+            self.run_custom(spec)
+
+        run.__name__ = name
+        doc = spec.get("description") or spec["cmd"]
+        run.__doc__ = " ".join(str(doc).split())
+        unbound_msg_commands[name] = run
+        if isinstance(key := spec.get("key"), str):
+            bind_msg_keys({key: name}, "COMMANDS")
+
+
+register_commands(config.COMMANDS)
 bind_msg_keys(config.MSG_KEYS)
 
 

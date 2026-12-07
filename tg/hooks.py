@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 DEBOUNCE = 1.0
 MAX_CHATS = 50
 DEFAULT_TIMEOUT = 300
+COMMAND_NOTES = 1_000_000
 CONTROL = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f]")
 FILE_TYPES = (
     "audio",
@@ -299,6 +300,9 @@ class Hooks:
             else:
                 self.notes.pop(chat_id, None)
         self.on_change()
+
+    def add_notes(self, chat_id: int, notes: list[Note]) -> None:
+        self._set(chat_id, COMMAND_NOTES, self._merge(chat_id, COMMAND_NOTES, notes))
 
     @staticmethod
     def _kill(proc: subprocess.Popen) -> None:

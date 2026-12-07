@@ -17,6 +17,7 @@ More in [Command line and agents](#command-line-and-agents).
 
 ## Features
 
+- custom commands: your scripts in the `;` palette or on a key, run on the focused msg
 - hooks: scripts that add notes under msgs, e.g. transcribe voice msgs locally or describe photos and stickers with a model
 - command palette: `;` lists every command of the pane in fzf, so you don't need to remember keys
 - background player for voice msgs and music: starts while still downloading, next/prev, seek, speed (voice speed is remembered, 1.5× by default)
@@ -249,6 +250,12 @@ HOOKS = [
         "types": ["voice", "recording", "photo", "sticker"],
         "timeout": 600,
     },
+]
+
+# commands in ; (or on "key"): get the focused msg as JSON on stdin and $TG_MSG_TEXT;
+# "background": False runs one in the terminal with the JSON in the file $TG_JSON
+COMMANDS = [
+    {"name": "show msg", "cmd": "~/.config/tg/commands/show-msg.sh", "key": "tm"},
 ]
 
 # terminal title, None leaves it alone. TERMINAL_TITLE_UNREAD is used while

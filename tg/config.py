@@ -136,6 +136,7 @@ CLI_SEND = False
 CLI_SEND_ALLOWLIST: list[int | str] = []
 KEY_ALIASES: dict[str, str] = keymaps.RU
 MSG_KEYS: dict[str, str] = {}
+COMMANDS: list[dict] = []
 
 HOOKS: list[dict] = []
 HOOK_MSGS = 50
