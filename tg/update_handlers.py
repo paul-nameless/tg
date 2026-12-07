@@ -110,7 +110,7 @@ def update_message_edited(controller: Controller, update: dict[str, Any]) -> Non
 @update_handler("updateNewMessage")
 def update_new_message(controller: Controller, update: dict[str, Any]) -> None:
     msg = MsgProxy(update["message"])
-    controller.model.msgs.add_message(msg.chat_id, msg.msg)
+    controller.model.add_new_msg(msg.chat_id, msg.msg)
     current_chat_id = controller.model.current_chat_id
     if current_chat_id == msg.chat_id:
         controller.render_msgs()
@@ -254,7 +254,7 @@ def update_message_send_succeeded(
 ) -> None:
     chat_id = update["message"]["chat_id"]
     msg_id = update["old_message_id"]
-    controller.model.msgs.add_message(chat_id, update["message"])
+    controller.model.add_new_msg(chat_id, update["message"])
     controller.model.msgs.remove_messages(chat_id, [msg_id])
 
     current_chat_id = controller.model.current_chat_id
@@ -270,8 +270,10 @@ def update_file(controller: Controller, update: dict[str, Any]) -> None:
     if chat_id is None or msg_id is None:
         log.debug("Untracked file_id=%s", file_id)
         return
-    msg = controller.model.msgs.msgs[chat_id].get(msg_id)
+    msg = controller.model.msgs.msgs.get(chat_id, {}).get(msg_id)
     if not msg:
+        if local.get("is_downloading_completed"):
+            controller.model.downloads.pop(file_id, None)
         return
     proxy = MsgProxy(msg)
     proxy.local = local

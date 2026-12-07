@@ -121,7 +121,6 @@ class Controller:
         self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
-        self.pending_play: tuple[int, int] | None = None
         self.playing_kind: str | None = None
         self.status_until = 0.0
         self.menu_open = False
@@ -733,6 +732,14 @@ class Controller:
         self.player.play(title, msg.duration_seconds, key, speed, source)
         self.tg.open_message_content(*key)
         self._start_ticker()
+
+    @property
+    def pending_play(self) -> tuple[int, int] | None:
+        return self.model.pending_play
+
+    @pending_play.setter
+    def pending_play(self, key: tuple[int, int] | None) -> None:
+        self.model.pending_play = key
 
     def auto_next(self, finished: tuple[int, int]) -> None:
         if self.pending_play:

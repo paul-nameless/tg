@@ -31,6 +31,9 @@ SERVER_LOAD_DELAY = 0.3
 LOCAL_TIMEOUT = 2
 SERVER_TIMEOUT = 30
 RETRY_DELAY = 5
+KEEP_MSGS = 100
+KEEP_OLDER = 50
+KEEP_MAX = 1000
 
 
 class Model:
@@ -42,6 +45,7 @@ class Model:
         self.current_chat = 0
         self.chats_top = 0
         self.playing: tuple[int, int] | None = None
+        self.pending_play: tuple[int, int] | None = None
         self.paused = False
         self.downloads: dict[int, tuple[int, int]] = {}
         self.selected: dict[int, list[int]] = defaultdict(list)
@@ -50,6 +54,7 @@ class Model:
         self.history_end: set[int] = set()
         self.local_end: dict[int, int] = {}
         self.retry_at: dict[int, float] = {}
+        self.shown_chat: int | None = None
         self.on_msgs_loaded: Callable[[], None] = lambda: None
         self.msgs.on_loaded = lambda: self.on_msgs_loaded()
         self.users.chat_title = self.chats.title_of
@@ -84,6 +89,9 @@ class Model:
         chat_id = self.chats.id_by_index(self.current_chat)
         if chat_id is None:
             return []
+        left, self.shown_chat = self.shown_chat, chat_id
+        if left is not None and left != chat_id:
+            self.trim_msgs(left)
         msgs_left = page_size - 1 - current_position
         offset = max(msgs_left_scroll_threshold - msgs_left, 0)
         limit = offset + page_size
@@ -96,9 +104,13 @@ class Model:
         ):
             msgs = self.msgs.local_msgs(chat_id, offset, limit)
         else:
-            msgs = self.msgs.fetch_msgs(
-                chat_id, offset=offset, limit=limit, only_local=True
-            )
+            self.loading.add(chat_id)
+            try:
+                msgs = self.msgs.fetch_msgs(
+                    chat_id, offset=offset, limit=limit, only_local=True
+                )
+            finally:
+                self.loading.discard(chat_id)
             grew = len(self.msgs.msg_ids[chat_id]) > known
             if offset + limit > known and not grew:
                 self.local_end[chat_id] = known
@@ -113,6 +125,32 @@ class Model:
                 daemon=True,
             ).start()
         return msgs
+
+    def trim_msgs(self, chat_id: int, slack: int = 0, cap: int | None = None) -> None:
+        playing = chat_id in (
+            key[0] for key in (self.playing, self.pending_play) if key
+        )
+        if chat_id in self.loading or playing:
+            return
+        cursor = self.msgs.current_msgs.get(chat_id, 0)
+        keep = max(KEEP_MSGS, cursor + KEEP_OLDER)
+        if cap is not None and keep > cap:
+            keep = KEEP_MSGS
+        if self.msgs.trim(chat_id, keep, slack):
+            self.history_end.discard(chat_id)
+            self.local_end.pop(chat_id, None)
+
+    def add_new_msg(self, chat_id: int, msg: dict[str, Any]) -> None:
+        shown = chat_id in (self.current_chat_id, self.shown_chat)
+        if shown or chat_id in self.loading or self.msgs.msg_ids.get(chat_id):
+            self.msgs.add_message(chat_id, msg)
+            if not shown:
+                self.trim_msgs(chat_id, slack=KEEP_MSGS, cap=KEEP_MAX)
+            elif self.msgs.current_msgs.get(chat_id, 0) < KEEP_OLDER:
+                self.trim_msgs(chat_id, slack=KEEP_MSGS)
+        else:
+            self.history_end.discard(chat_id)
+            self.local_end.pop(chat_id, None)
 
     def _load_from_server(self, chat_id: int, offset: int, limit: int) -> None:
         added = False
@@ -132,6 +170,8 @@ class Model:
             retry.start()
         finally:
             self.loading.discard(chat_id)
+            if chat_id != self.current_chat_id:
+                self.trim_msgs(chat_id)
         if added:
             self.on_msgs_loaded()
 
@@ -717,6 +757,21 @@ class MsgModel:
                 self.msg_ids[chat_id].sort(reverse=True)
             self._reselect(chat_id, selected)
 
+    def trim(self, chat_id: int, keep: int, slack: int = 0) -> bool:
+        with self.lock:
+            ids = self.msg_ids.get(chat_id)
+            if not ids or len(ids) <= keep + slack:
+                return False
+            for key in [key for key in list(self.replies) if key[0] == chat_id]:
+                self.replies.pop(key, None)
+            chat_msgs = self.msgs[chat_id]
+            for msg_id in ids[keep:]:
+                chat_msgs.pop(msg_id, None)
+            del ids[keep:]
+            if self.current_msgs.get(chat_id, 0) >= keep:
+                self.current_msgs[chat_id] = 0
+            return True
+
     def update_msg_content_opened(self, chat_id: int, msg_id: int) -> None:
         msg = self.msgs[chat_id].get(msg_id)
         if not msg:
@@ -809,10 +864,11 @@ class MsgModel:
     def local_msgs(
         self, chat_id: int, offset: int, limit: int
     ) -> list[tuple[int, dict[str, Any]]]:
-        return [
-            (i + offset, self.msgs[chat_id][msg_id])
-            for i, msg_id in enumerate(self.msg_ids[chat_id][offset : offset + limit])
-        ]
+        with self.lock:
+            ids = self.msg_ids[chat_id][offset : offset + limit]
+            return [
+                (i + offset, self.msgs[chat_id][msg_id]) for i, msg_id in enumerate(ids)
+            ]
 
     def edit_message(self, chat_id: int, message_id: int, text: str) -> bool:
         log.info("Editing msg")
