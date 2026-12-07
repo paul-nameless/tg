@@ -361,7 +361,8 @@ Press `?` in the chats or msgs pane to see all keys, or `;` to pick a command in
   audio/*; mpv "%s"
   ```
   if text, open in `less` (to view multiline msgs)
-- `e`: edit current msg
+- `e`: edit your msg in the input line (multi-line msgs open in vim)
+- `E`: edit your msg in vim
 - `<space>`: select msg and jump one msg down (use for deletion or forwarding)
 - `<ctrl+space>`: same as space but jumps one msg up
 - `y`: yank (copy) selected msgs with <space> to internal buffer (for forwarding) and copy current msg text or path to file to clipboard

@@ -970,24 +970,55 @@ class Controller:
 
     @bind(msg_handler, ["e"])
     def edit_msg(self) -> None:
-        msg = MsgProxy(self.model.current_msg)
-        log.info("Editing msg: %s", msg.msg)
-        if not self.model.is_me(msg.sender_id):
-            return self.present_error("You can edit only your messages!")
-        if not msg.is_text:
-            return self.present_error("You can edit text messages only!")
-        props = self.model.msg_properties(msg.chat_id, msg.msg_id)
-        if not props.get("can_be_edited"):
-            return self.present_error("Message can't be edited!")
+        """Edit your msg in the input line (multi-line msgs open in EDITOR)"""
+        msg = self.editable_msg()
+        if msg is None:
+            return
+        old = msg.text_content
+        editor = Editor()
+        editor.insert(old)
+        if editor.text != old:
+            return self.edit_in_editor(msg)
+        text = (self.view.status.get_input("✎ ", editor, self.pick_emoji) or "").strip()
+        if text and text != old:
+            self.save_edit(msg, text)
 
+    @bind(msg_handler, ["E"])
+    def edit_msg_in_editor(self) -> None:
+        """Edit your msg in EDITOR"""
+        if msg := self.editable_msg():
+            self.edit_in_editor(msg)
+
+    def editable_msg(self) -> MsgProxy | None:
+        msg = MsgProxy(self.model.current_msg)
+        if not self.model.is_me(msg.sender_id):
+            self.present_error("You can edit only your messages!")
+        elif not msg.is_text:
+            self.present_error("You can edit text messages only!")
+        elif not self.model.msg_properties(msg.chat_id, msg.msg_id).get(
+            "can_be_edited"
+        ):
+            self.present_error("Message can't be edited!")
+        else:
+            return msg
+        return None
+
+    def edit_in_editor(self, msg: MsgProxy) -> None:
+        old = msg.text_content
         with NamedTemporaryFile("r+", suffix=".txt") as f, suspend(self.view) as s:
-            f.write(msg.text_content)
+            f.write(old)
             f.flush()
             s.call(f"{config.EDITOR} {f.name}")
             with open(f.name) as input_file:
-                if text := input_file.read().strip():
-                    self.model.edit_message(text=text)
-                    self.present_info("Message edited")
+                text = input_file.read().strip()
+        if text and text != old:
+            self.save_edit(msg, text)
+
+    def save_edit(self, msg: MsgProxy, text: str) -> None:
+        if self.model.msgs.edit_message(msg.chat_id, msg.msg_id, text):
+            self.present_info("Message edited")
+        else:
+            self.present_error("Message wasn't edited")
 
     def _get_user_ids(self, is_multiple: bool = False) -> list[int]:
         users = self.model.users.get_users()
