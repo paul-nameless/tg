@@ -1,6 +1,6 @@
 [project]
 name = "tg"
-version = "0.31.0"
+version = "0.32.0"
 description = "Terminal Telegram client"
 authors = [{ name = "Paul Nameless", email = "reacsdas@gmail.com" }]
 license = "Unlicense"
