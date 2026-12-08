@@ -962,6 +962,7 @@ class MsgView:
     last_chat = 0
     last_y: Mapping[int, int] = MappingProxyType({})
     last_at_bottom = True
+    last_sel = 0
     read_mark: tuple[int, int] = (0, 0)
     msg_notes: Mapping[int, list[str]] = MappingProxyType({})
 
@@ -1233,9 +1234,17 @@ class MsgView:
         margin = min(SCROLL_OFF, max((area - sel_h) // 2, 0))
         lowest = bottom - margin - sel_h
         follow = False
+        sel_id, gone = blocks[sel][2], self.last_sel
+        if (
+            gone != sel_id
+            and gone in last
+            and sel_id in last
+            and gone not in self.model.msgs.msgs.get(chat_id, {})
+        ):
+            last = {sel_id: last[gone]}
         if config.MSG_SCROLL == "center":
             y = top + (area - sel_h) // 2
-        elif (prev := last.get(blocks[sel][2])) is not None:
+        elif (prev := last.get(sel_id)) is not None:
             y = min(max(prev, top + margin), max(lowest, top))
             follow = self.last_at_bottom
         else:
@@ -1270,6 +1279,7 @@ class MsgView:
                     rows = [name_row] + rows[1:]
             placed.append((rows, selected, y_top, color))
         self.last_chat = chat_id
+        self.last_sel = sel_id
         self.last_y = {block[2]: y for block, y in zip(blocks, ys) if block[2] != -1}
         self.last_at_bottom = ys[-1] + heights[-1] <= bottom and msgs[0][0] == 0
         return placed

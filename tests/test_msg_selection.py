@@ -43,6 +43,11 @@ class SelectionTest(unittest.TestCase):
         self.model.remove_messages(10, [1])
         self.assertEqual(self.model.current_msgs[10], 2)
 
+    def test_removing_selected_message_selects_the_one_below(self) -> None:
+        self.model.current_msgs[10] = 2
+        self.model.remove_messages(10, [2])
+        self.assertEqual(self.selected(), 3)
+
     def test_jump_to_newest_message(self) -> None:
         self.model.current_msgs[10] = 3
         self.assertTrue(self.model.jump_to_msg_by_id(10, 4))
