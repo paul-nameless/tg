@@ -116,6 +116,8 @@ CHAT_LIST_IN_MSGS = True
 
 CHAT_LIST_WIDTH = 25
 MSG_SCROLL: str = "smooth"
+UNREAD_LABEL: str = "Unread"
+UNREAD_COLOR: int | None = None
 
 CHAT_ROWS = 2
 

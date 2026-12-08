@@ -303,9 +303,9 @@ class Model:
             if chat_id != self.current_chat_id:
                 return
             msgs = self.msgs.load_more(chat_id, offset, limit)
+            added = msgs != [] or chat_id not in self.history_end
             if msgs == []:
                 self.history_end.add(chat_id)
-            added = msgs != []
         except Exception:
             log.exception("Loading messages of chat %s failed", chat_id)
             self.retry_at[chat_id] = time.monotonic() + RETRY_DELAY

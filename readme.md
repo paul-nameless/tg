@@ -278,6 +278,10 @@ CHAT_LIST_WIDTH = 25
 # selected msg in the middle; "toggle msg scroll" in ; switches them
 MSG_SCROLL = "smooth"
 
+# line above unread msgs: its label ("" for a plain line) and color (None is cyan)
+UNREAD_LABEL = "Unread"
+UNREAD_COLOR = None
+
 # lines per chat in the chat list: 2 puts the preview under the title, 1 is compact
 CHAT_ROWS = 2
 

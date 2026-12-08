@@ -11,7 +11,6 @@ CHAT_FLAGS = {
 MSG_FLAGS = {
     "selected": "▣",
     "forwarded": "↪",
-    "new": "•",
     "unseen": "✓",
     "seen": "✓✓",
     "pending": "◷",
@@ -55,7 +54,6 @@ NERD_CHAT_FLAGS = {
 NERD_MSG_FLAGS = {
     "selected": "\U000f0132",
     "forwarded": "\U000f028d",
-    "new": "\U000f09de",
     "unseen": "\U000f012c",
     "seen": "\U000f012d",
     "edited": "\U000f03eb",

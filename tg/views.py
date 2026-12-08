@@ -81,6 +81,7 @@ HEART = 2048
 MINE = 4096
 QUOTE = 8192
 KIND = 16384
+HLINE = 32768
 
 STYLE_ATTRS = (
     (BOLD, curses.A_BOLD),
@@ -164,6 +165,12 @@ class Win:
         except Exception:
             log.exception(f"Error drawing: {y=}, {x=}, {_str=}, {attr=}")
 
+    def hline(self, y: int, x: int, ch: int, n: int) -> None:
+        try:
+            self.win.hline(y, x, ch, n)
+        except Exception:
+            log.exception(f"Error drawing line: {y=}, {x=}, {n=}")
+
     def _take_stamps(self, y: int, x: int, text: str, attr: int) -> str:
         if not text:
             return text
@@ -227,6 +234,7 @@ class Win:
             "win",
             "screen",
             "addstr",
+            "hline",
             "stamps",
             "_take_stamps",
             "_drop_stamps",
@@ -954,6 +962,7 @@ class MsgView:
     last_chat = 0
     last_y: Mapping[int, int] = MappingProxyType({})
     last_at_bottom = True
+    read_mark: tuple[int, int] = (0, 0)
     msg_notes: Mapping[int, list[str]] = MappingProxyType({})
 
     def __init__(
@@ -991,22 +1000,11 @@ class MsgView:
         if msg_proxy.forward is not None:
             flags.append("forwarded")
 
-        if (
-            not self.model.is_me(msg_proxy.sender_id)
-            and msg_proxy.msg_id > chat["last_read_inbox_message_id"]
-        ):
-            flags.append("new")
-        elif (
-            self.model.is_me(msg_proxy.sender_id)
-            and msg_proxy.msg_id > chat["last_read_outbox_message_id"]
-        ):
-            if not self.model.is_me(chat["id"]):
-                flags.append("unseen")
-        elif (
-            self.model.is_me(msg_proxy.sender_id)
-            and msg_proxy.msg_id <= chat["last_read_outbox_message_id"]
-        ):
+        mine = self.model.is_me(msg_proxy.sender_id)
+        if mine and msg_proxy.msg_id <= chat["last_read_outbox_message_id"]:
             flags.append("seen")
+        elif mine and not self.model.is_me(chat["id"]):
+            flags.append("unseen")
         if state := msg_proxy.msg.get("sending_state"):
             log.debug("state: %s", state)
             state_type = state["@type"]
@@ -1194,7 +1192,12 @@ class MsgView:
         today = date.today()
         blocks: list[tuple[list[Line], bool, int, int, Line | None]] = []
         newer_day: date | None = None
+        first_unread = self._first_unread(msgs)
         for pos in sorted(rendered):
+            if pos == first_unread + 1:
+                blocks.append(
+                    (self._unread_separator(), False, -1, self._unread_color(), None)
+                )
             day = MsgProxy(msgs[pos][1]).date.date()
             if newer_day is not None and day != newer_day:
                 blocks.append(
@@ -1202,6 +1205,10 @@ class MsgView:
                 )
             newer_day = day
             blocks.append(rendered[pos])
+        if first_unread + 1 == len(msgs) and first_unread in rendered:
+            blocks.append(
+                (self._unread_separator(), False, -1, self._unread_color(), None)
+            )
         if newer_day is not None:
             blocks.append((self._day_separator(newer_day, today), False, -1, -1, None))
         blocks.reverse()
@@ -1279,6 +1286,37 @@ class MsgView:
             rows = rows[: limit - 1] + [[(more, DIM)]]
         return [[(" " * MSG_INDENT, INDENT)] + row for row in rows]
 
+    def _first_unread(self, msgs: list[tuple[int, dict[str, Any]]]) -> int:
+        chat_id, mark = self.read_mark
+        first = -2
+        for pos, (_, msg) in enumerate(msgs):
+            if msg["id"] <= mark:
+                break
+            if msg.get("is_outgoing"):
+                break
+            first = pos
+        if first == len(msgs) - 1 and chat_id not in self.model.history_end:
+            return -2
+        return first
+
+    @staticmethod
+    def _unread_color() -> int:
+        return cyan if config.UNREAD_COLOR is None else config.UNREAD_COLOR
+
+    def _unread_separator(self) -> list[Line]:
+        width = max(self.w - 1, 0)
+        label = f" {config.UNREAD_LABEL} " if config.UNREAD_LABEL else ""
+        label = truncate_to_len(label, width)
+        left = (width - string_len_dwc(label)) // 2
+        right = width - left - string_len_dwc(label)
+        return [
+            [
+                ("─" * left, GUTTER | HLINE),
+                (label, GUTTER),
+                ("─" * right, GUTTER | HLINE),
+            ]
+        ]
+
     def _day_separator(self, day: date, today: date) -> list[Line]:
         width = max(self.w - 1, 0)
         label = truncate_to_len(day_label(day, today), width)
@@ -1294,6 +1332,7 @@ class MsgView:
         pinned: str = "",
     ) -> None:
         self.win.erase()
+        self.read_mark = (chat["id"], read_point(chat))
         self.top = 2 if pinned and self.h > 6 else 1
         msg_notes: dict[int, list[str]] = {}
         for msg_id, text in notes or []:
@@ -1318,7 +1357,12 @@ class MsgView:
                 for text, style in row:
                     if text and not style & INDENT:
                         attr = self._style_attr(style, name, selected)
-                        self.win.addstr(line_num + i, column, text, attr)
+                        if style & HLINE:
+                            width = string_len_dwc(text)
+                            hline = curses.ACS_HLINE | attr
+                            self.win.hline(line_num + i, column, hline, width)
+                        else:
+                            self.win.addstr(line_num + i, column, text, attr)
                     column += string_len_dwc(text)
 
         self.win.addstr(0, 0, self._msg_title(chat), get_color(cyan, -1) | bold)
@@ -1635,6 +1679,13 @@ SERVICE_ACTIONS = {
     "messageChatSetMessageAutoDeleteTime": "changed auto-delete",
     "messageChatSetTheme": "changed the chat theme",
 }
+
+
+def read_point(chat: dict[str, Any]) -> int:
+    mark = chat.get("last_read_inbox_message_id", 0)
+    if chat.get("unread_count"):
+        return mark
+    return max(mark, (chat.get("last_message") or {}).get("id", 0))
 
 
 def gutter(row: Line, glyph: str, style: int = KIND) -> Line:

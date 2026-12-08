@@ -81,12 +81,13 @@ class HistoryLoadTest(unittest.TestCase):
         self.assertEqual(history.calls, [])
         self.assertNotIn(5, model.loading)
 
-    def test_nothing_new_does_not_redraw(self) -> None:
+    def test_nothing_new_redraws_only_at_the_end(self) -> None:
         history = FakeHistory(local=[], server=[])
         model, loaded = model_with(history)
         with patch.object(models, "SERVER_LOAD_DELAY", 0):
             model._load_from_server(5, 0, 10)
-        loaded.assert_not_called()
+            model._load_from_server(5, 0, 10)
+        loaded.assert_called_once()
 
     def test_timeout_gives_up_and_frees_the_chat(self) -> None:
         tg = MagicMock()
