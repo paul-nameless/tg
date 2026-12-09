@@ -25,4 +25,6 @@ jobs:
         run: uv sync --locked
 
       - name: Checks and tests
+        env:
+          TEST_SECONDS: 5
         run: uv run sh check.sh
