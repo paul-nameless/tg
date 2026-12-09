@@ -1573,8 +1573,8 @@ def parse_content(msg: MsgProxy, users: UserModel) -> str:
     if msg.content_type == "emoji":
         return msg["content"]["emoji"]
     text = "".join(part for part, _ in media_line(msg, preview=True))
-    if caption := msg.caption:
-        text += f" · {reshape_rtl(caption.replace(chr(10), ' '))}"
+    if caption := " ".join((msg.caption or "").split()):
+        text += f" · {reshape_rtl(caption)}"
     return text + "".join(f"\n{line}" for line in poll_lines(msg))
 
 
@@ -1589,6 +1589,8 @@ def media_line(
     label = KIND_LABELS.get(kind, kind)
     sticker = msg.sticker_emoji if glyph != msg.sticker_emoji else None
     details: list[str | None] = [msg.file_name, sticker, msg.duration]
+    if preview and (msg.caption or "").strip():
+        details = []
     if kind == "call":
         label, details = call_info(msg)
     elif kind == "poll":
@@ -1604,9 +1606,7 @@ def media_line(
         details = [msg["content"].get("product_info", {}).get("title")]
     elif kind == "dice":
         details = [str(msg["content"].get("value", ""))]
-    if preview and msg.caption:
-        details = []
-    elif not preview:
+    if not preview:
         details.append(msg.human_size)
         download = get_download(msg.local, msg.size)
         details.append(

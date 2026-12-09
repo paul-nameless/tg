@@ -192,6 +192,23 @@ class MediaPreviewTest(unittest.TestCase):
             preview = parse_content(self.media("Look\nat this"), users())
         self.assertEqual(preview, "video · Look at this")
 
+    def test_photo_shows_glyph_type_and_caption(self) -> None:
+        file = {"id": 8, "size": 10, "local": {"is_downloading_completed": True}}
+        photo = message(
+            {
+                "@type": "messagePhoto",
+                "photo": {"sizes": [{"photo": file}]},
+                "caption": {"text": "Sunset", "entities": []},
+            }
+        )
+        with patch.object(config, "MSG_KIND_GLYPHS", {"photo": "📷"}):
+            self.assertEqual(parse_content(photo, users()), "📷 photo · Sunset")
+
+    def test_blank_caption_is_ignored(self) -> None:
+        with patch.object(config, "MSG_KIND_GLYPHS", {"video": ""}):
+            preview = parse_content(self.media(" \n "), users())
+        self.assertEqual(preview, "video a.mp4 · 0:12")
+
     def test_no_caption_keeps_details_without_size(self) -> None:
         with patch.object(config, "MSG_KIND_GLYPHS", {"video": ""}):
             preview = parse_content(self.media(""), users())

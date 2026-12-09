@@ -1717,7 +1717,10 @@ class Controller:
         if name is None:
             return
 
-        if text := msg.text_content if msg.is_text else msg.content_type:
+        text = msg.text_content if msg.is_text else msg.content_type
+        if text and not msg.is_text and (caption := (msg.caption or "").strip()):
+            text = f"{text} · {caption}"
+        if text:
             preview = text.replace("\n", " ")
             self.last_event = (chat_id, msg["id"], False, f"{name}: {preview}")
             notify(text, title=name)
