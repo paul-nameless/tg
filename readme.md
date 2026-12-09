@@ -20,7 +20,7 @@ More in [Command line and agents](#command-line-and-agents).
 - custom commands: your scripts in the `;` palette or on a key, run on the focused msg
 - hooks: scripts that add notes under msgs, e.g. transcribe voice msgs locally or describe photos and stickers with a model
 - command palette: `;` lists every command of the pane in fzf, so you don't need to remember keys
-- background player for voice msgs and music: starts while still downloading, next/prev, seek, speed (voice speed is remembered, 1.5× by default)
+- background player for voice msgs and music: streams like Telegram Desktop (plays at once, downloads only what's played), next/prev, seek, speed (voice speed is remembered, 1.5× by default)
 - record and send voice msgs from your default mic
 - attach files with yazi, ranger or nnn: pictures, documents, audio, video, several at once
 - secret chats and new groups
@@ -191,7 +191,7 @@ MSG_KIND_GLYPHS = NERD_MSG_KIND_GLYPHS
 MOUSE = True
 
 # play voice messages and audio files in the background with ffplay (part of
-# ffmpeg), starting while they download; PLAYER_KEY opens the player menu:
+# ffmpeg), streamed through a local server; PLAYER_KEY opens the player menu:
 # <Space> pause, n/p or j/k next/prev, h/l seek 10s, 0-9 jump to 0-90%, -/+ speed by 0.1,
 # g go to the message, s stop. Voice speed is remembered, music plays at 1x.
 # False opens them via mailcap instead

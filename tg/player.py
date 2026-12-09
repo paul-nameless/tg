@@ -8,7 +8,6 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
-from typing import IO, BinaryIO
 
 from tg.utils import humanize_duration
 
@@ -16,12 +15,10 @@ log = logging.getLogger(__name__)
 
 MIN_SPEED = 0.5
 MAX_SPEED = 3.0
-CHUNK = 64 * 1024
-STALL_SECONDS = 60
 EARLY_EXIT = 1.0
 END_MARGIN = 2.0
 
-Source = Callable[[], tuple[str, int, bool]]
+Source = Callable[[], str]
 
 
 class Player:
@@ -37,7 +34,7 @@ class Player:
         self.started = 0.0
         self.paused_at: float | None = None
         self.key: tuple[int, int] | None = None
-        self.source: Source = lambda: ("", 0, True)
+        self.source: Source = lambda: ""
         self.stalled = False
         self.lock = threading.RLock()
         atexit.register(self.stop)
@@ -66,18 +63,18 @@ class Player:
         self.on_change()
 
     def _spawn(self, start: float, paused: bool = False) -> None:
-        path, _, complete = self.source()
-        tempo = f"atempo={self.speed}"
+        source = self.source()
         cmd = ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"]
-        if complete:
-            cmd += ["-ss", f"{start:.2f}", "-af", tempo, "-i", path]
-        else:
-            trim = f"atrim=start={start:.2f},asetpts=PTS-STARTPTS," if start else ""
-            cmd += ["-af", trim + tempo, "-i", "pipe:0"]
+        if source.startswith("http"):
+            cmd += ["-fflags", "+fastseek"]
+        if start:
+            cmd += ["-ss", f"{start:.2f}"]
+        cmd += ["-af", f"atempo={self.speed}", "-i", source]
+        env = {k: v for k, v in os.environ.items() if k.lower() != "http_proxy"}
         proc = subprocess.Popen(
             cmd,
-            bufsize=0,
-            stdin=subprocess.DEVNULL if complete else subprocess.PIPE,
+            env=env,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
@@ -88,38 +85,6 @@ class Player:
             self._signal(proc, signal.SIGSTOP)
             self.paused_at = self.started
         threading.Thread(target=self._wait, args=(proc,), daemon=True).start()
-        if not complete:
-            threading.Thread(target=self._feed, args=(proc, path), daemon=True).start()
-
-    def _feed(self, proc: subprocess.Popen, path: str) -> None:
-        assert proc.stdin is not None
-        sent = 0
-        idle_since = time.monotonic()
-        try:
-            with open_current(path, self.source) as f:
-                while proc.poll() is None:
-                    _, prefix, complete = self.source()
-                    if sent < prefix:
-                        chunk = f.read(min(CHUNK, prefix - sent))
-                        if not chunk:
-                            break
-                        write_all(proc.stdin, chunk)
-                        sent += len(chunk)
-                        idle_since = time.monotonic()
-                    elif complete:
-                        break
-                    elif time.monotonic() - idle_since > STALL_SECONDS:
-                        self.stalled = True
-                        break
-                    else:
-                        time.sleep(0.1)
-        except (OSError, ValueError):
-            log.debug("Stopped feeding %s", path)
-        finally:
-            try:
-                proc.stdin.close()
-            except OSError:
-                pass
 
     def _wait(self, proc: subprocess.Popen) -> None:
         code = proc.wait()
@@ -221,22 +186,6 @@ class Player:
         position = humanize_duration(int(self.position()))
         total = humanize_duration(self.duration) if self.duration > 0 else "?"
         return f"{state} {position} / {total} · {self.title} · {self.speed:g}×"
-
-
-def write_all(stream: IO[bytes], data: bytes) -> None:
-    view = memoryview(data)
-    while view:
-        written = stream.write(view)
-        if not written:
-            raise OSError("ffplay stopped reading")
-        view = view[written:]
-
-
-def open_current(path: str, source: Source) -> BinaryIO:
-    try:
-        return open(path, "rb")
-    except FileNotFoundError:
-        return open(source()[0], "rb")
 
 
 def clamp_speed(speed: float) -> float:

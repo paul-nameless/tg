@@ -52,6 +52,7 @@ def fake_model(msgs: list[dict[str, Any]]) -> MagicMock:
     model.msgs.msgs = defaultdict(dict, {10: {m["id"]: m for m in msgs}})
     model.msgs.msg_ids = defaultdict(list, {10: sorted(model.msgs.msgs[10])[::-1]})
     model.downloads = {}
+    model.streamed = set()
     model.get_me.return_value = {"id": ME}
     model.is_me.side_effect = lambda user_id: user_id == ME
     model.users.get_user_label.side_effect = lambda user_id: f"user{user_id}"
@@ -139,6 +140,16 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(hooks.pending[3], [(101, 10, 1)])
         hooks._process(hooks.pending)
         download.assert_called_once_with(101, 10, 1)
+
+    def test_downloads_a_voice_that_was_only_streamed(self) -> None:
+        model = fake_model([voice(1, FRIEND, downloaded=False)])
+        model.downloads = {101: (10, 1)}
+        for streamed, downloads in (({101}, [(101, 10, 1)]), (set(), [])):
+            model.streamed = streamed
+            hooks = make_hooks(model, [{"cmd": "true", "types": ["voice"]}])
+            hooks.request(CHAT)
+            assert hooks.pending
+            self.assertEqual(hooks.pending[3], downloads)
 
     def test_switching_chat_forgets_dropped_job(self) -> None:
         model = fake_model([voice(1, FRIEND)])

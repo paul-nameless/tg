@@ -237,6 +237,14 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def cancel_download_file(self, file_id: int) -> AsyncResult:
+        data = {
+            "@type": "cancelDownloadFile",
+            "file_id": file_id,
+            "only_if_pending": False,
+        }
+        return self._send_data(data)
+
     def reply_message(
         self, chat_id: int, reply_to_message_id: int, text: str
     ) -> AsyncResult:

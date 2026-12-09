@@ -21,6 +21,7 @@ from tg.input import Editor, emojis
 from tg.models import Model
 from tg.msg import MsgProxy
 from tg.player import Player, load_voice_speed, save_voice_speed
+from tg.stream import Stream
 from tg.tdlib import ChatAction, ChatType, Tdlib, get_chat_type, result_update
 from tg.utils import (
     copy_to_clipboard,
@@ -72,8 +73,6 @@ PLAYER_MENU = (
 )
 SPEED_STEP = 0.1
 SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
-STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
-STREAM_PREFIX = 32 * 1024
 CACHE_CHECK_SECONDS = 60 * 60
 MAX_SIZE = 2**53 - 1
 STORAGE_TIMEOUT = 30
@@ -153,8 +152,10 @@ class Controller:
         self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
+        self.stream = Stream(tg)
+        self.stream.on_error = self.stream_failed
+        self.stream.keep = lambda file_id: file_id not in model.streamed
         self.playing_kind: str | None = None
-        self.playing_size = 0
         self.status_until = 0.0
         self.cache_checked = float("-inf")
         self.menu_open = False
@@ -840,7 +841,6 @@ class Controller:
         playing = self.player.playing and self.player.paused_at is None
         if playing:
             self.player.toggle_pause()
-        self.pending_play = None
         with suspend(self.view) as s:
             s.call(config.VOICE_RECORD_CMD.format(file_path=shlex.quote(file_path)))
         if playing:
@@ -876,6 +876,7 @@ class Controller:
     def download(self, file_id: int, chat_id: int, msg_id: int) -> None:
         log.info("Downloading file: file_id=%s", file_id)
         self.model.downloads[file_id] = (chat_id, msg_id)
+        self.model.streamed.discard(file_id)
         self.tg.download_file(file_id=file_id)
         log.info("Downloaded: file_id=%s", file_id)
 
@@ -895,7 +896,7 @@ class Controller:
             return
 
         path = msg.local_path
-        if not path:
+        if not path or not msg.is_downloaded:
             self.present_info("File should be downloaded first")
             return
         chat_id = self.model.chats.id_by_index(self.model.current_chat)
@@ -937,23 +938,18 @@ class Controller:
             return self.play_msg(msg)
         self._open_msg(msg)
 
-    def play_msg(self, msg: MsgProxy, request: bool = True) -> None:
+    def play_msg(self, msg: MsgProxy) -> None:
         key = (msg.chat_id, msg.msg_id)
         if key == self.player.key and self.player.playing:
             return self.player.toggle_pause()
+        file_id = msg.file_id
         if not msg.is_downloaded:
-            if not msg.file_id:
+            if not file_id:
                 return self.present_error("Can't play this msg")
-            if request:
-                self.download(msg.file_id, *key)
-            if not can_stream(msg):
-                if request:
-                    self.present_info("Downloading…")
-                self.pending_play = key
-                return
-        self.pending_play = None
+            if file_id not in self.model.downloads:
+                self.model.downloads[file_id] = key
+                self.model.streamed.add(file_id)
         self.playing_kind = msg.content_type
-        self.playing_size = msg.size or 0
         speed = self.voice_speed if msg.content_type == "voice" else 1.0
         sender = self.model.users.get_user_label(msg.sender_id)
         title = " · ".join(
@@ -961,28 +957,22 @@ class Controller:
         )
         chat_msgs = self.model.msgs.msgs[msg.chat_id]
 
-        def source() -> tuple[str, int, bool]:
+        def source() -> str:
             current = MsgProxy(chat_msgs.get(msg.msg_id, msg.msg))
-            local = current.local
-            prefix = local.get("downloaded_prefix_size", 0)
-            return local.get("path") or "", prefix, current.is_downloaded
+            if current.is_downloaded or not file_id:
+                return current.local_path or ""
+            return self.stream.url(file_id)
 
         log.info("Playing %s, streaming: %s", title, not msg.is_downloaded)
+        self.stream.stop()
         self.player.play(title, msg.duration_seconds, key, speed, source)
         self.tg.open_message_content(*key)
         self._start_ticker()
 
-    @property
-    def pending_play(self) -> tuple[int, int] | None:
-        return self.model.pending_play
-
-    @pending_play.setter
-    def pending_play(self, key: tuple[int, int] | None) -> None:
-        self.model.pending_play = key
+    def stream_failed(self) -> None:
+        self.player.stalled = True
 
     def auto_next(self, finished: tuple[int, int]) -> None:
-        if self.pending_play:
-            return
         if self.player.key == finished and not self.player.playing:
             self.play_neighbour(1, quiet=True)
 
@@ -990,6 +980,9 @@ class Controller:
         previous = self.model.playing
         self.model.playing = self.player.key if self.player.playing else None
         self.model.paused = self.player.paused_at is not None
+        with self.player.lock:
+            if not self.player.playing:
+                self.stream.stop()
         self.render_player()
         for key in (previous, self.model.playing):
             if key:
@@ -1041,7 +1034,7 @@ class Controller:
 
     def player_menu(self) -> None:
         """Player: pause, next/prev, seek, speed, stop"""
-        if not self.player.playing and not self.pending_play:
+        if not self.player.playing:
             return self.present_info("Nothing is playing")
         self.menu_open = True
         self.queue.put(partial(self.view.status.draw, PLAYER_MENU))
@@ -1075,10 +1068,6 @@ class Controller:
         player = self.player
         if share and player.duration <= 0:
             return self.present_info("Unknown length, can't jump")
-        _, prefix, complete = player.source()
-        size = self.playing_size
-        if not complete and size and share > prefix / size:
-            return self.present_info(f"Only {100 * prefix // size}% downloaded yet")
         player.seek(player.duration * share - player.position())
 
     def show_key_hint(self, handlers: dict[str, HandlerType], prefix: str) -> None:
@@ -1098,7 +1087,6 @@ class Controller:
         self._draw_player()
 
     def stop_player(self) -> None:
-        self.pending_play = None
         self.player.stop()
 
     def go_to_playing(self) -> None:
@@ -1927,10 +1915,3 @@ def cache_limit() -> int:
         log.warning("CACHE_SIZE must be like 5GB, got %r", config.CACHE_SIZE)
         return 0
     return size
-
-
-def can_stream(msg: MsgProxy) -> bool:
-    local = msg.local
-    streamable = msg.content_type in PLAYABLE and msg.mime_type in STREAMABLE
-    ready = local.get("downloaded_prefix_size", 0) >= STREAM_PREFIX
-    return streamable and ready and bool(local.get("path"))

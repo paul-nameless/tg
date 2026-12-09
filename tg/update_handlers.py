@@ -269,6 +269,7 @@ def update_message_send_succeeded(
 
 @update_handler("updateFile")
 def update_file(controller: Controller, update: dict[str, Any]) -> None:
+    controller.stream.update(update["file"])
     file_id = update["file"]["id"]
     local = update["file"]["local"]
     if local.get("is_downloading_completed"):
@@ -286,10 +287,9 @@ def update_file(controller: Controller, update: dict[str, Any]) -> None:
     proxy = MsgProxy(msg)
     proxy.local = local
     controller.render_msgs_of(chat_id)
-    if controller.pending_play == (chat_id, msg_id):
-        controller.play_msg(proxy, request=False)
     if proxy.is_downloaded:
         controller.model.downloads.pop(file_id)
+        controller.model.streamed.discard(file_id)
 
 
 @update_handler("updateMessageContentOpened")

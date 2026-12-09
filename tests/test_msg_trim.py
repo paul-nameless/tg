@@ -101,7 +101,6 @@ class TrimTest(unittest.TestCase):
         for setup in (
             lambda m: m.loading.add(CHAT),
             lambda m: setattr(m, "playing", (CHAT, 1)),
-            lambda m: setattr(m, "pending_play", (CHAT, 1)),
         ):
             model = model_on(CHAT)
             load(model, CHAT, 300)

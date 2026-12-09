@@ -10,7 +10,6 @@ from tg.controllers import (
     PALETTE_KEY,
     PLAYER_KEY,
     Controller,
-    can_stream,
     chat_handler,
     free_key,
     msg_handler,
@@ -21,7 +20,7 @@ from tg.views import TIME, media_line
 
 
 def done(path: str = "/tmp/v.oga") -> Any:
-    return lambda: (path, 100, True)
+    return lambda: path
 
 
 class PlayerTest(unittest.TestCase):
@@ -70,12 +69,22 @@ class PlayerTest(unittest.TestCase):
         p.change_speed(0.1)
         self.assertEqual(self.popen.call_count, calls)
 
-    def test_streaming_seeks_with_atrim(self) -> None:
+    def test_stream_url_seeks_fast_with_ss(self) -> None:
+        url = "http://127.0.0.1:5/t/7"
         p = Player(on_change=MagicMock())
-        p.play("voice", 60, (1, 2), 1.0, lambda: ("/tmp/partial", 5000, False))
-        self.assertIn("pipe:0", self.cmd())
+        p.play("voice", 60, (1, 2), 1.0, lambda: url)
+        self.assertNotIn("-ss", self.cmd())
+        self.assertEqual(self.cmd()[-2:], ["-i", url])
+        self.assertIn("+fastseek", self.cmd())
         p.seek(8)
-        self.assertIn("atrim=start=8.00,asetpts=PTS-STARTPTS,atempo=1.0", self.cmd())
+        self.assertIn("8.00", self.cmd())
+        p.play("voice", 60, (1, 3), 1.0, done())
+        self.assertNotIn("+fastseek", self.cmd())
+
+    def test_ffplay_skips_http_proxy(self) -> None:
+        with patch.dict(os.environ, {"http_proxy": "http://proxy:3128"}):
+            Player(on_change=MagicMock()).play("v", 60, (1, 2), 1.0, done())
+        self.assertNotIn("http_proxy", self.popen.call_args.kwargs["env"])
 
     def test_natural_end_and_early_exit(self) -> None:
         p = Player(on_change=MagicMock())
@@ -115,7 +124,7 @@ class PlayerTest(unittest.TestCase):
         p = Player(on_change=MagicMock())
         p.play("voice", 1, (1, 2), 1.0, done())
         p.seek(10)
-        self.assertIn("0.00", self.cmd())
+        self.assertNotIn("-ss", self.cmd())
 
     def test_shorter_than_reported_still_counts_as_end(self) -> None:
         p = Player(on_change=MagicMock())
@@ -129,25 +138,6 @@ class PlayerTest(unittest.TestCase):
         p._wait(proc)
         on_end.assert_called_once_with((1, 2))
         on_error.assert_not_called()
-
-
-class FeedTest(unittest.TestCase):
-    def test_feeds_only_the_downloaded_prefix(self) -> None:
-        with tempfile.NamedTemporaryFile() as f:
-            f.write(b"a" * 50 + b"\0" * 50)
-            f.flush()
-            p = Player(on_change=MagicMock())
-            proc = MagicMock()
-            proc.poll.return_value = None
-            written: list[bytes] = []
-            proc.stdin.write.side_effect = lambda data: (
-                written.append(bytes(data)) or len(data)
-            )
-            states = iter([(f.name, 50, False), (f.name, 50, True)])
-            p.source = lambda: next(states)
-            p._feed(proc, f.name)
-        self.assertEqual(b"".join(written), b"a" * 50)
-        proc.stdin.close.assert_called_once()
 
 
 def voice(
@@ -192,6 +182,9 @@ class Mocks:
         self.tg = MagicMock()
         self.download = MagicMock()
         self.info = MagicMock()
+        self.error = MagicMock()
+        self.stream = MagicMock()
+        self.stream.url.return_value = "http://127.0.0.1:5/t/30"
 
 
 def controller(msgs: list[dict[str, Any]]) -> tuple[Controller, Mocks]:
@@ -201,14 +194,15 @@ def controller(msgs: list[dict[str, Any]]) -> tuple[Controller, Mocks]:
     ctrl.model.msgs.msgs = {5: {msg["id"]: msg for msg in msgs}}
     ctrl.model.msgs.msg_ids = {5: [msg["id"] for msg in msgs]}
     ctrl.model.users.get_user_label.return_value = "Bob"
+    ctrl.model.downloads = {}
     ctrl.tg = m.tg
     ctrl.player = m.player
-    ctrl.pending_play = None
+    ctrl.stream = m.stream
     ctrl.playing_kind = None
     ctrl.voice_speed = 1.5
     ctrl.download = m.download
     ctrl.present_info = m.info
-    ctrl.present_error = MagicMock()
+    ctrl.present_error = m.error
     ctrl.ticker = MagicMock()
     return ctrl, m
 
@@ -219,34 +213,49 @@ class ControllerPlayerTest(unittest.TestCase):
         ctrl.play_msg(MsgProxy(voice(3)))
         args = m.player.play.call_args.args
         self.assertEqual(args[:4], ("Bob · voice", 30, (5, 3), 1.5))
-        self.assertEqual(args[4](), ("/tmp/3.oga", 0, True))
+        self.assertEqual(args[4](), "/tmp/3.oga")
         m.tg.open_message_content.assert_called_once_with(5, 3)
+        m.stream.url.assert_not_called()
 
-    def test_play_waits_for_download_and_retries(self) -> None:
-        ctrl, m = controller([voice(3, downloaded=False)])
-        msg = MsgProxy(voice(3, downloaded=False))
-        ctrl.play_msg(msg)
-        ctrl.play_msg(msg, request=False)
-        ctrl.play_msg(msg)
-        self.assertEqual(m.download.call_count, 2)
-        self.assertEqual(ctrl.pending_play, (5, 3))
-        m.player.play.assert_not_called()
-
-    def test_voice_streams_from_temp_file(self) -> None:
-        partial = voice(3, downloaded=False, prefix=64 * 1024)
-        partial["content"]["voice_note"]["voice"]["local"]["path"] = "/tdlib/temp/17"
-        ctrl, m = controller([partial])
-        ctrl.play_msg(MsgProxy(partial))
-        self.assertIsNone(ctrl.pending_play)
-        source = m.player.play.call_args.args[4]
-        self.assertEqual(source(), ("/tdlib/temp/17", 65536, False))
-
-    def test_stop_cancels_pending_download(self) -> None:
+    def test_not_downloaded_voice_streams_at_once(self) -> None:
         ctrl, m = controller([voice(3, downloaded=False)])
         ctrl.play_msg(MsgProxy(voice(3, downloaded=False)))
-        ctrl.stop_player()
-        self.assertIsNone(ctrl.pending_play)
-        m.player.stop.assert_called_once()
+        source = m.player.play.call_args.args[4]
+        self.assertEqual(source(), "http://127.0.0.1:5/t/30")
+        m.stream.url.assert_called_once_with(30)
+        self.assertEqual(ctrl.model.downloads, {30: (5, 3)})
+        m.download.assert_not_called()
+        ctrl.model.msgs.msgs[5][3] = voice(3)
+        self.assertEqual(source(), "/tmp/3.oga")
+
+    def test_msg_without_file_is_an_error(self) -> None:
+        msg = voice(3, downloaded=False)
+        msg["content"]["voice_note"]["voice"]["id"] = 0
+        ctrl, m = controller([msg])
+        ctrl.play_msg(MsgProxy(msg))
+        m.error.assert_called_once()
+        m.player.play.assert_not_called()
+
+    def test_streaming_keeps_a_full_download_alive(self) -> None:
+        ctrl, _ = controller([voice(3, downloaded=False), voice(4, downloaded=False)])
+        ctrl.model.streamed = set()
+        ctrl.model.downloads = {40: (5, 4)}
+        ctrl.play_msg(MsgProxy(voice(3, downloaded=False)))
+        ctrl.play_msg(MsgProxy(voice(4, downloaded=False)))
+        self.assertEqual(ctrl.model.streamed, {30})
+        self.assertEqual(ctrl.model.downloads, {40: (5, 4), 30: (5, 3)})
+
+    def test_stream_stops_when_player_stops(self) -> None:
+        ctrl, m = controller([])
+        ctrl.render_player = MagicMock()
+        ctrl.render_msgs_of = MagicMock()
+        ctrl.model.playing = None
+        m.player.playing = True
+        ctrl.on_player_change()
+        m.stream.stop.assert_not_called()
+        m.player.playing = False
+        ctrl.on_player_change()
+        m.stream.stop.assert_called_once()
 
     def test_recording_pauses_the_player(self) -> None:
         ctrl, m = controller([])
@@ -257,14 +266,6 @@ class ControllerPlayerTest(unittest.TestCase):
         with patch("tg.controllers.suspend"):
             ctrl.record_voice()
         self.assertEqual(m.player.toggle_pause.call_count, 2)
-
-    def test_auto_next_keeps_a_pending_pick(self) -> None:
-        ctrl, m = controller([voice(9), voice(7)])
-        m.player.key = (5, 7)
-        ctrl.playing_kind = "voice"
-        ctrl.pending_play = (5, 4)
-        ctrl.auto_next((5, 7))
-        m.player.play.assert_not_called()
 
     def test_enter_on_playing_msg_pauses(self) -> None:
         ctrl, m = controller([voice(3)])
@@ -286,11 +287,7 @@ class ControllerPlayerTest(unittest.TestCase):
         m.info.assert_called_once_with("No next voice")
 
 
-class StreamAndSpeedTest(unittest.TestCase):
-    def test_can_stream_voice_after_a_prefix(self) -> None:
-        self.assertFalse(can_stream(MsgProxy(voice(3, downloaded=False, prefix=100))))
-        self.assertTrue(can_stream(MsgProxy(voice(3, downloaded=False, prefix=10**5))))
-
+class SpeedAndKeysTest(unittest.TestCase):
     def test_voice_speed_is_remembered_and_clamped(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "player.json")
@@ -320,11 +317,6 @@ class StreamAndSpeedTest(unittest.TestCase):
         self.assertEqual(msg_handler[PALETTE_KEY].__name__, "msg_commands")
         self.assertEqual(msg_handler["^P"].__name__, "prev_msg")
 
-    def test_m4a_voice_waits_for_download(self) -> None:
-        msg = voice(3, downloaded=False, prefix=10**5)
-        msg["content"]["voice_note"]["mime_type"] = "audio/mp4"
-        self.assertFalse(can_stream(MsgProxy(msg)))
-
     def test_taken_key_falls_back_to_free_default(self) -> None:
         with patch.object(config, "PLAYER_KEY", "p"):
             self.assertEqual(free_key("PLAYER_KEY", "w"), "w")
@@ -339,21 +331,17 @@ if __name__ == "__main__":
 
 
 class JumpTest(unittest.TestCase):
-    def menu(
-        self, key: str, duration: int = 100, prefix: int = 100
-    ) -> tuple[MagicMock, MagicMock]:
+    def menu(self, key: str, duration: int = 100) -> tuple[MagicMock, MagicMock]:
         ctrl = Controller.__new__(Controller)
         player = MagicMock()
         player.playing = True
         player.duration = duration
         player.position.return_value = 30.0
-        player.source.return_value = ("/a.mp3", prefix, prefix == 100)
         player.key = (5, 3)
         info = MagicMock()
         ctrl.player = player
         ctrl.present_info = info
         ctrl.model = MagicMock()
-        ctrl.playing_size = 10**6
         ctrl.queue = MagicMock()
         ctrl.view = MagicMock()
         ctrl.view.get_key.return_value = key
@@ -378,9 +366,6 @@ class JumpTest(unittest.TestCase):
         player, _ = self.menu("0", duration=0)
         player.seek.assert_called_once_with(-30.0)
 
-    def test_no_jump_past_the_downloaded_part(self) -> None:
-        player, info = self.menu("9", prefix=10**5)
-        player.seek.assert_not_called()
-        info.assert_called_once_with("Only 10% downloaded yet")
-        player, _ = self.menu("9", prefix=10**6)
+    def test_jumps_past_the_downloaded_part(self) -> None:
+        player, _ = self.menu("9")
         player.seek.assert_called_once_with(60.0)

@@ -48,9 +48,9 @@ class Model:
         self.current_chat = 0
         self.chats_top = 0
         self.playing: tuple[int, int] | None = None
-        self.pending_play: tuple[int, int] | None = None
         self.paused = False
         self.downloads: dict[int, tuple[int, int]] = {}
+        self.streamed: set[int] = set()
         self.selected: dict[int, list[int]] = defaultdict(list)
         self.copied_msgs: tuple[int, list[int]] = (0, [])
         self.min_keep = 0
@@ -114,7 +114,7 @@ class Model:
             self.pinned.pop(chat_id, None)
 
     def is_playing(self, chat_id: int) -> bool:
-        return chat_id in (key[0] for key in (self.playing, self.pending_play) if key)
+        return self.playing is not None and self.playing[0] == chat_id
 
     def jump_to_msg(self, chat_id: int, msg_id: int) -> bool:
         if self.msgs.jump_to_msg_by_id(chat_id, msg_id):
@@ -505,7 +505,7 @@ class Model:
             if not _msg:
                 return False
             msg = MsgProxy(_msg)
-            if msg.file_id and msg.local_path:
+            if msg.file_id and msg.local_path and msg.is_downloaded:
                 buffer.append(msg.local_path)
             elif msg.is_text:
                 buffer.append(msg.text_content)
@@ -519,7 +519,7 @@ class Model:
             if not _msg:
                 return False
             msg = MsgProxy(_msg)
-            if msg.file_id and msg.local_path:
+            if msg.file_id and msg.local_path and msg.is_downloaded:
                 file_path = msg.local_path
                 shutil.copy2(file_path, dest_dir)
                 is_copied = True

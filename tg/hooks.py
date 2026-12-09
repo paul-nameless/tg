@@ -181,11 +181,15 @@ class Hooks:
             if proxy.content_type not in types:
                 continue
             file_id, downloaded, size = file_info(proxy)
-            if not file_id or downloaded or file_id in self.model.downloads:
+            if not file_id or downloaded or self.downloading(file_id):
                 continue
             if size and size <= self.max_download_size:
                 missing.append((file_id, proxy.chat_id, proxy.msg_id))
         return missing
+
+    def downloading(self, file_id: int) -> bool:
+        downloads, streamed = self.model.downloads, self.model.streamed
+        return file_id in downloads and file_id not in streamed
 
     def _loop(self) -> None:
         while True:
@@ -210,7 +214,7 @@ class Hooks:
         chat_id, payload, matched, downloads = job
         try:
             for file_id, msg_chat_id, msg_id in downloads:
-                if file_id not in self.model.downloads:
+                if not self.downloading(file_id):
                     self.download(file_id, msg_chat_id, msg_id)
             for i in range(len(self.hooks)):
                 if self.cancelled:

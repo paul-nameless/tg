@@ -213,7 +213,6 @@ class ForgetFileTest(unittest.TestCase):
             },
         }
         controller = MagicMock()
-        controller.pending_play = None
         controller.model.downloads = {70: (5, 7)}
         controller.model.msgs.msgs = {5: {7: voice}}
         local = {"path": "/v.oga", "is_downloading_completed": True}
