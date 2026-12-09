@@ -235,6 +235,9 @@ MAILCAP_FILE = os.path.expanduser("~/.config/mailcap")
 
 DOWNLOAD_DIR = os.path.expanduser("~/Downloads/")  # copy file to this dir
 
+# max size of downloaded files kept in the cache, oldest go first; None keeps all. "storage usage" in the ; palette shows it
+CACHE_SIZE = "5GB"
+
 # date shown between messages of different days, e.g. "%m/%d/%Y" or "%x" for your locale
 DATE_FORMAT = "%d.%m.%Y"
 TODAY_LABEL = "Today"  # e.g. "Hoy", "Сегодня"

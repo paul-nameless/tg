@@ -42,6 +42,7 @@ TDLIB_PATH = os.environ.get("PYTHON_TELEGRAM_TDLIB_PATH") or _bundled_tdlib_path
 TDLIB_VERBOSITY = 0
 
 MAX_DOWNLOAD_SIZE = "10MB"
+CACHE_SIZE: str | None = "5GB"
 
 # TODO: check platform
 NOTIFY_CMD = "terminal-notifier -title {title} -subtitle {subtitle} -message {msg} -appIcon {icon_path}"

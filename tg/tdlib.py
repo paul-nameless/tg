@@ -212,6 +212,31 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def get_storage_statistics(self) -> AsyncResult:
+        return self._send_data({"@type": "getStorageStatistics", "chat_limit": 1})
+
+    def optimize_storage(
+        self,
+        size: int,
+        ttl: int = 2**31 - 1,
+        count: int = 2**31 - 1,
+        immunity_delay: int = 60 * 60,
+        file_types: list[str] | None = None,
+    ) -> AsyncResult:
+        data = {
+            "@type": "optimizeStorage",
+            "size": size,
+            "ttl": ttl,
+            "count": count,
+            "immunity_delay": immunity_delay,
+            "file_types": [{"@type": name} for name in file_types or []],
+            "chat_ids": [],
+            "exclude_chat_ids": [],
+            "return_deleted_file_statistics": False,
+            "chat_limit": 0,
+        }
+        return self._send_data(data)
+
     def reply_message(
         self, chat_id: int, reply_to_message_id: int, text: str
     ) -> AsyncResult:

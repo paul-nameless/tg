@@ -14,7 +14,7 @@ from threading import Event, Thread, Timer
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
 
-from tg import colors, commands, config, views
+from tg import colors, commands, config, storage, views
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.hooks import Hooks
 from tg.input import Editor, emojis
@@ -33,6 +33,7 @@ from tg.utils import (
     is_no,
     is_yes,
     notify,
+    parse_size,
     query_background,
     suspend,
 )
@@ -70,6 +71,8 @@ SPEED_STEP = 0.1
 SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
 STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
 STREAM_PREFIX = 32 * 1024
+CACHE_CHECK_SECONDS = 60 * 60
+STORAGE_TIMEOUT = 30
 PALETTE_SKIP = (
     "chat_commands",
     "msg_commands",
@@ -82,6 +85,7 @@ HELP_KEY_NAMES = {" ": "<Space>", "^@": "<C-Space>", "^J": "<Enter>", "^[": "<Es
 chat_handler: dict[str, HandlerType] = {}
 msg_handler: dict[str, HandlerType] = {}
 unbound_msg_commands: dict[str, HandlerType] = {}
+unbound_chat_commands: dict[str, HandlerType] = {}
 
 
 def key_hint(handlers: dict[str, HandlerType], prefix: str) -> str:
@@ -252,8 +256,10 @@ class Controller:
             for keys, name, doc in self.help_rows(bindings)
             if name not in PALETTE_SKIP
         ]
-        if bindings is msg_handler:
-            extra = {n: f for n, f in unbound_msg_commands.items() if n not in funs}
+        unbound = unbound_msg_commands if bindings is msg_handler else None
+        unbound = unbound_chat_commands if bindings is chat_handler else unbound
+        if unbound is not None:
+            extra = {n: f for n, f in unbound.items() if n not in funs}
             rows += [("", name, fun.__doc__ or "") for name, fun in extra.items()]
             funs.update(extra)
         rows.sort(key=lambda row: row[1])
@@ -277,6 +283,52 @@ class Controller:
         if fun := funs.get(picked):
             return fun(self, 1)
         return None
+
+    @command(unbound_chat_commands)
+    @command(unbound_msg_commands)
+    def storage_usage(self) -> None:
+        """Show what the cache holds by type, pick one to clear it"""
+        result = self.tg.get_storage_statistics()
+        result.wait(timeout=STORAGE_TIMEOUT)
+        stats = result_update(result)
+        if not stats:
+            return self.present_error("Can't read cache usage")
+        rows = storage.usage(stats)
+        total = storage.size_label(stats.get("size", 0))
+        limit = f" of {config.CACHE_SIZE} max" if config.CACHE_SIZE else ""
+        lines = storage.usage_lines(rows)
+        lines.append(f"all\t\x1b[1mClear entire cache\x1b[0m  {total}")
+        cmd = (
+            f"{config.FZF} --ansi --delimiter='\t' --with-nth=2.. --no-sort"
+            f" --header='Cache {total}{limit} · enter clears' --prompt='storage › '"
+        )
+        with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
+            src.write("\n".join(lines))
+            src.flush()
+            with suspend(self.view) as s:
+                s.call(f"{cmd} < {src.name} > {out.name}")
+            picked = out.read().split("\t")[0].strip()
+        if not picked:
+            return None
+        label, types, size = "entire cache", [], total
+        for name, _, row_types, row_size in rows:
+            if name == picked:
+                label, types, size = name, row_types, storage.size_label(row_size)
+        resp = self.view.status.get_input(f"Clear {label} ({size})?[y/N]")
+        if not resp or not is_yes(resp):
+            return self.present_info("Cache kept")
+        self.tg.optimize_storage(0, ttl=0, count=0, immunity_delay=0, file_types=types)
+        return self.present_info(f"Cleared {label}")
+
+    def _limit_cache(self) -> None:
+        try:
+            limit = parse_size(config.CACHE_SIZE) if config.CACHE_SIZE else 0
+        except (ValueError, KeyError, IndexError):
+            log.warning("CACHE_SIZE must be like 5GB, got %r", config.CACHE_SIZE)
+            return
+        while limit and self.is_running:
+            self.tg.optimize_storage(limit)
+            time.sleep(CACHE_CHECK_SECONDS)
 
     @bind(chat_handler, ["?"])
     def show_chat_help(self) -> str | None:
@@ -1458,6 +1510,7 @@ class Controller:
         self.render()
 
     def run(self) -> None:
+        Thread(target=self._limit_cache, daemon=True).start()
         try:
             self.handle(chat_handler, 0.5)
             self.queue.put(self.close)
