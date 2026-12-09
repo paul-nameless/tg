@@ -20,7 +20,14 @@ from tg.hooks import Hooks
 from tg.input import Editor, emojis
 from tg.models import Model
 from tg.msg import MsgProxy
-from tg.player import Player, load_voice_speed, save_voice_speed
+from tg.player import (
+    END_MARGIN,
+    Player,
+    load_resume,
+    load_voice_speed,
+    save_state,
+    save_voice_speed,
+)
 from tg.stream import Stream
 from tg.tdlib import ChatAction, ChatType, Tdlib, get_chat_type, result_update
 from tg.utils import (
@@ -31,6 +38,7 @@ from tg.utils import (
     get_mime,
     get_video_resolution,
     get_waveform,
+    humanize_duration,
     is_no,
     is_yes,
     notify,
@@ -73,6 +81,8 @@ PLAYER_MENU = (
 )
 SPEED_STEP = 0.1
 SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
+REMEMBER_SECONDS = 10
+RESUME_MENU = "<Space> resume  g go to  s forget"
 CACHE_CHECK_SECONDS = 60 * 60
 MAX_SIZE = 2**53 - 1
 STORAGE_TIMEOUT = 30
@@ -150,6 +160,7 @@ class Controller:
         self.seen_reactions: dict[tuple[int, int], list[dict[str, Any]]] = {}
         self.player = Player(on_change=self.on_player_change)
         self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
+        self.resume: dict[str, Any] | None = load_resume(SPEED_FILE)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
         self.stream = Stream(tg)
@@ -963,9 +974,14 @@ class Controller:
                 return current.local_path or ""
             return self.stream.url(file_id)
 
+        start = 0.0
+        if self.resume and (self.resume["chat_id"], self.resume["msg_id"]) == key:
+            start = float(self.resume["position"])
+            if msg.duration_seconds and start > msg.duration_seconds - END_MARGIN:
+                start = 0.0
         log.info("Playing %s, streaming: %s", title, not msg.is_downloaded)
         self.stream.stop()
-        self.player.play(title, msg.duration_seconds, key, speed, source)
+        self.player.play(title, msg.duration_seconds, key, speed, source, start)
         self.tg.open_message_content(*key)
         self._start_ticker()
 
@@ -973,6 +989,8 @@ class Controller:
         self.player.stalled = True
 
     def auto_next(self, finished: tuple[int, int]) -> None:
+        if self.resume and (self.resume["chat_id"], self.resume["msg_id"]) == finished:
+            self.forget_resume()
         if self.player.key == finished and not self.player.playing:
             self.play_neighbour(1, quiet=True)
 
@@ -983,6 +1001,7 @@ class Controller:
         with self.player.lock:
             if not self.player.playing:
                 self.stream.stop()
+        self.remember()
         self.render_player()
         for key in (previous, self.model.playing):
             if key:
@@ -1016,9 +1035,58 @@ class Controller:
             self.ticker.start()
 
     def _tick(self) -> None:
+        ticks = 0
         while self.is_running and self.player.key:
             time.sleep(1)
+            ticks += 1
+            if ticks % REMEMBER_SECONDS == 0:
+                self.remember()
             self.render_player()
+
+    def remember(self) -> None:
+        player = self.player
+        with player.lock:
+            if not player.playing or not player.key:
+                return
+            chat_id, msg_id = player.key
+            self.resume = {
+                "chat_id": chat_id,
+                "msg_id": msg_id,
+                "position": round(player.position(), 1),
+                "duration": player.duration,
+                "title": player.title,
+            }
+            resume = self.resume
+        save_state(SPEED_FILE, resume=resume)
+
+    def forget_resume(self) -> None:
+        self.resume = None
+        save_state(SPEED_FILE, resume=None)
+
+    def resume_status(self) -> str:
+        if not self.resume or self.player.key:
+            return ""
+        position = humanize_duration(int(self.resume["position"]))
+        duration = self.resume.get("duration") or 0
+        total = humanize_duration(duration) if duration else "?"
+        return f"⏸ {position} / {total} · {self.resume.get('title', '')}"
+
+    def play_saved(self) -> None:
+        if not self.resume:
+            return
+        chat_id, msg_id = self.resume["chat_id"], self.resume["msg_id"]
+        msg = self.model.msgs.get_message(chat_id, msg_id)
+        if not msg:
+            return self.present_error("Can't find the saved msg")
+        self.play_msg(MsgProxy(msg))
+
+    def go_to_saved(self) -> None:
+        if not self.resume:
+            return
+        chat_id, msg_id = self.resume["chat_id"], self.resume["msg_id"]
+        if self.model.set_current_chat_by_id(chat_id):
+            self.model.msgs.jump_to_msg_by_id(chat_id, msg_id)
+            self.render()
 
     def render_player(self) -> None:
         self.queue.put(self._draw_player)
@@ -1030,18 +1098,28 @@ class Controller:
             or time.monotonic() < self.status_until
         ):
             return
-        self.view.status.draw(self.player.status(), clear=False)
+        self.view.status.draw(self.player.status() or self.resume_status(), clear=False)
 
     def player_menu(self) -> None:
         """Player: pause, next/prev, seek, speed, stop"""
-        if not self.player.playing:
+        if not self.player.playing and not self.resume:
             return self.present_info("Nothing is playing")
+        menu = PLAYER_MENU if self.player.playing else RESUME_MENU
         self.menu_open = True
-        self.queue.put(partial(self.view.status.draw, PLAYER_MENU))
+        self.queue.put(partial(self.view.status.draw, menu))
         try:
             key = self.view.get_key()
         finally:
             self.menu_open = False
+        if not self.player.playing:
+            saved: dict[str, Callable[[], None]] = {
+                " ": self.play_saved,
+                "g": self.go_to_saved,
+                "s": self.forget_resume,
+            }
+            if action := saved.get(key):
+                action()
+            return self.render_player()
         actions: dict[str, Callable[[], None]] = {
             " ": self.player.toggle_pause,
             "n": lambda: self.play_neighbour(1),
@@ -1087,6 +1165,7 @@ class Controller:
         self._draw_player()
 
     def stop_player(self) -> None:
+        self.remember()
         self.player.stop()
 
     def go_to_playing(self) -> None:
@@ -1520,8 +1599,10 @@ class Controller:
 
     def run(self) -> None:
         self.limit_cache()
+        self.render_player()
         try:
             self.handle(chat_handler, 0.5)
+            self.remember()
             self.queue.put(self.close)
         except Exception:
             log.exception("Error happened in main loop")

@@ -200,6 +200,7 @@ def controller(msgs: list[dict[str, Any]]) -> tuple[Controller, Mocks]:
     ctrl.stream = m.stream
     ctrl.playing_kind = None
     ctrl.voice_speed = 1.5
+    ctrl.resume = None
     ctrl.download = m.download
     ctrl.present_info = m.info
     ctrl.present_error = m.error

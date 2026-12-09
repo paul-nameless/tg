@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from typing import Any
 
 from tg.utils import humanize_duration
 
@@ -18,6 +19,7 @@ MAX_SPEED = 3.0
 EARLY_EXIT = 1.0
 END_MARGIN = 2.0
 
+STATE_LOCK = threading.Lock()
 Source = Callable[[], str]
 
 
@@ -54,12 +56,13 @@ class Player:
         key: tuple[int, int],
         speed: float,
         source: Source,
+        start: float = 0.0,
     ) -> None:
         with self.lock:
             self._kill()
             self.title, self.duration, self.key = title, duration, key
             self.speed, self.source = clamp_speed(speed), source
-            self._spawn(0.0)
+            self._spawn(start)
         self.on_change()
 
     def _spawn(self, start: float, paused: bool = False) -> None:
@@ -192,20 +195,44 @@ def clamp_speed(speed: float) -> float:
     return round(max(MIN_SPEED, min(speed, MAX_SPEED)), 1)
 
 
-def load_voice_speed(path: str, default: float) -> float:
+def load_state(path: str) -> dict[str, Any]:
     try:
         with open(path) as f:
-            return clamp_speed(float(json.load(f)["voice_speed"]))
-    except (OSError, ValueError, KeyError, TypeError):
+            state = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def save_state(path: str, **changes: Any) -> None:
+    with STATE_LOCK:
+        state = load_state(path) | changes
+        tmp = f"{path}.tmp"
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(tmp, "w") as f:
+                json.dump(state, f)
+            os.replace(tmp, path)
+        except OSError:
+            log.exception("Can't save player state to %s", path)
+
+
+def load_voice_speed(path: str, default: float) -> float:
+    try:
+        return clamp_speed(float(load_state(path)["voice_speed"]))
+    except (ValueError, KeyError, TypeError):
         return clamp_speed(default)
 
 
 def save_voice_speed(path: str, speed: float) -> None:
-    tmp = f"{path}.tmp"
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(tmp, "w") as f:
-            json.dump({"voice_speed": speed}, f)
-        os.replace(tmp, path)
-    except OSError:
-        log.exception("Can't save voice speed to %s", path)
+    save_state(path, voice_speed=speed)
+
+
+def load_resume(path: str) -> dict[str, Any] | None:
+    resume = load_state(path).get("resume")
+    keys = {"chat_id": int, "msg_id": int, "position": (int, float)}
+    if not isinstance(resume, dict):
+        return None
+    if not all(isinstance(resume.get(k), t) for k, t in keys.items()):
+        return None
+    return resume

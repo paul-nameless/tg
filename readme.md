@@ -194,6 +194,7 @@ MOUSE = True
 # ffmpeg), streamed through a local server; PLAYER_KEY opens the player menu:
 # <Space> pause, n/p or j/k next/prev, h/l seek 10s, 0-9 jump to 0-90%, -/+ speed by 0.1,
 # g go to the message, s stop. Voice speed is remembered, music plays at 1x.
+# The last played msg and position are kept across restarts: PLAYER_KEY, then <Space> resumes it.
 # False opens them via mailcap instead
 BACKGROUND_AUDIO = True
 VOICE_SPEED = 1.5
