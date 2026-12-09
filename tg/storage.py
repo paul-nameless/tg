@@ -30,9 +30,9 @@ def usage(stats: dict[str, Any]) -> list[tuple[str, int, list[str], int]]:
     known = set()
     for label, color, types in GROUPS:
         known.update(types)
-        size = sum(by_type.get(t, 0) for t in types)
-        if size:
-            rows.append((label, color, list(types), size))
+        present = [t for t in types if by_type.get(t)]
+        if present:
+            rows.append((label, color, present, sum(by_type[t] for t in present)))
     rest = [t for t, size in by_type.items() if t not in known and size]
     if rest:
         rows.append((*OTHER, rest, sum(by_type[t] for t in rest)))

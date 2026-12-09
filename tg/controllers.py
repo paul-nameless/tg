@@ -300,7 +300,8 @@ class Controller:
             return self.present_error("Can't read cache usage")
         rows = storage.usage(stats)
         total = storage.size_label(stats.get("size", 0))
-        limit = f" of {config.CACHE_SIZE} max" if config.CACHE_SIZE else ""
+        size_limit = cache_limit()
+        limit = f" of {storage.size_label(size_limit)} max" if size_limit else ""
         lines = storage.usage_lines(rows)
         lines.append(f"all\t\x1b[1mClear entire cache\x1b[0m  {total}")
         cmd = (
