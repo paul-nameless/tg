@@ -154,6 +154,7 @@ class Controller:
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
         self.playing_kind: str | None = None
+        self.playing_size = 0
         self.status_until = 0.0
         self.cache_checked = float("-inf")
         self.menu_open = False
@@ -952,6 +953,7 @@ class Controller:
                 return
         self.pending_play = None
         self.playing_kind = msg.content_type
+        self.playing_size = msg.size or 0
         speed = self.voice_speed if msg.content_type == "voice" else 1.0
         sender = self.model.users.get_user_label(msg.sender_id)
         title = " · ".join(
@@ -1074,9 +1076,7 @@ class Controller:
         if share and player.duration <= 0:
             return self.present_info("Unknown length, can't jump")
         _, prefix, complete = player.source()
-        chat_id, msg_id = player.key or (0, 0)
-        msg = self.model.msgs.msgs.get(chat_id, {}).get(msg_id)
-        size = MsgProxy(msg).size if msg else 0
+        size = self.playing_size
         if not complete and size and share > prefix / size:
             return self.present_info(f"Only {100 * prefix // size}% downloaded yet")
         player.seek(player.duration * share - player.position())

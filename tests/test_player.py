@@ -353,7 +353,7 @@ class JumpTest(unittest.TestCase):
         ctrl.player = player
         ctrl.present_info = info
         ctrl.model = MagicMock()
-        ctrl.model.msgs.msgs = {5: {3: voice(3)}}
+        ctrl.playing_size = 10**6
         ctrl.queue = MagicMock()
         ctrl.view = MagicMock()
         ctrl.view.get_key.return_value = key
