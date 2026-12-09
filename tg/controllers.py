@@ -1067,28 +1067,36 @@ class Controller:
             return ""
         position = humanize_duration(int(resume["position"]))
         duration = resume.get("duration")
-        total = humanize_duration(duration) if isinstance(duration, int) else "?"
+        valid = isinstance(duration, int) and duration > 0
+        total = humanize_duration(duration) if valid else "?"
         return f"⏸ {position} / {total} · {resume.get('title', '')}"
 
     def play_saved(self) -> None:
-        if msg := self.go_to_saved():
-            self.play_msg(MsgProxy(msg))
+        if not self.player.available():
+            return self.present_error("ffplay is not installed")
+        self.go_to_saved(play=True)
 
-    def go_to_saved(self) -> dict[str, Any] | None:
+    def go_to_saved(self, play: bool = False) -> None:
         resume = self.resume
         if not resume:
-            return None
+            return
         chat_id, msg_id = resume["chat_id"], resume["msg_id"]
         if not self.model.set_current_chat_by_id(chat_id):
-            self.present_error("The saved chat isn't loaded yet")
-            return None
-        found = self.model.jump_to_msg(chat_id, msg_id)
+            return self.present_error("The saved chat isn't loaded yet")
         self.render()
-        msg = self.model.msgs.msgs[chat_id].get(msg_id) if found else None
+        self.present_info("Loading the saved msg…")
+        Thread(
+            target=self._open_saved, args=(chat_id, msg_id, play), daemon=True
+        ).start()
+
+    def _open_saved(self, chat_id: int, msg_id: int, play: bool) -> None:
+        loaded = self.model.jump_to_msg(chat_id, msg_id)
+        msg = self.model.msgs.msgs[chat_id].get(msg_id) if loaded else None
         if not msg:
-            self.forget_resume()
-            self.present_error("The saved msg is gone")
-        return msg
+            return self.present_error("Can't load the saved msg")
+        self.render()
+        if play:
+            self.play_msg(MsgProxy(msg))
 
     def render_player(self) -> None:
         self.queue.put(self._draw_player)

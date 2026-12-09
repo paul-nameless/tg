@@ -27,7 +27,13 @@ class StateFileTest(unittest.TestCase):
     def test_broken_resume_is_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "player.json")
-            for resume in ([1], {"chat_id": "x", "msg_id": 3, "position": 1}):
+            broken = (
+                [1],
+                {"chat_id": "x", "msg_id": 3, "position": 1},
+                {"chat_id": 5, "msg_id": 3, "position": float("nan")},
+                {"chat_id": 5, "msg_id": 3, "position": -1},
+            )
+            for resume in broken:
                 with open(path, "w") as f:
                     json.dump({"resume": resume}, f)
                 self.assertIsNone(load_resume(path))
@@ -94,12 +100,10 @@ class ResumeTest(unittest.TestCase):
             ctrl.view = MagicMock()
             ctrl.view.get_key.return_value = key
             ctrl.queue = MagicMock()
-            model = MagicMock()
-            model.msgs.get_message.return_value = voice(3)
-            ctrl.model = model
-            ctrl.play_msg = MagicMock()
+            play_saved = MagicMock()
+            ctrl.play_saved = play_saved
             ctrl.player_menu()
-            self.assertEqual(ctrl.play_msg.called, played)
+            self.assertEqual(play_saved.called, played)
             self.assertEqual(ctrl.resume is not None, kept)
 
 
@@ -116,7 +120,8 @@ class SavedMsgTest(unittest.TestCase):
     def go(
         self, chat_loaded: bool, found: bool
     ) -> tuple[Controller, MagicMock, MagicMock, MagicMock]:
-        ctrl, _ = controller([voice(3)])
+        ctrl, m = controller([voice(3)])
+        m.player.available.return_value = True
         ctrl.resume = dict(SAVED)
         ctrl.render = MagicMock()
         error = MagicMock()
@@ -128,7 +133,11 @@ class SavedMsgTest(unittest.TestCase):
         ctrl.model = model
         play = MagicMock()
         ctrl.play_msg = play
-        ctrl.play_saved()
+        with patch("tg.controllers.Thread") as thread:
+            thread.side_effect = lambda target, args, daemon: MagicMock(
+                start=lambda: target(*args)
+            )
+            ctrl.play_saved()
         return ctrl, error, model, play
 
     def test_plays_the_loaded_msg(self) -> None:
@@ -137,11 +146,11 @@ class SavedMsgTest(unittest.TestCase):
         self.assertEqual(play.call_args.args[0].msg_id, 3)
         error.assert_not_called()
 
-    def test_gone_msg_is_forgotten(self) -> None:
+    def test_failed_load_keeps_it(self) -> None:
         ctrl, error, _, play = self.go(True, False)
         play.assert_not_called()
-        self.assertIsNone(ctrl.resume)
-        error.assert_called_once_with("The saved msg is gone")
+        self.assertIsNotNone(ctrl.resume)
+        error.assert_called_once_with("Can't load the saved msg")
 
     def test_unloaded_chat_keeps_it(self) -> None:
         ctrl, error, _, play = self.go(False, False)
