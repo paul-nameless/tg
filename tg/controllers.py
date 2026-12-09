@@ -1619,14 +1619,14 @@ class Controller:
         return self.update_status("Error", msg)
 
     def present_info(self, msg: str) -> None:
-        return self.update_status("Info", msg)
+        return self.update_status("", msg)
 
     def update_status(self, level: str, msg: str) -> None:
         self.queue.put(partial(self._update_status, level, msg))
 
     def _update_status(self, level: str, msg: str) -> None:
         self.status_until = time.monotonic() + STATUS_SECONDS
-        self.view.status.draw(f"{level}: {msg}")
+        self.view.status.draw(f"{level}: {msg}" if level else msg)
 
     def render(self) -> None:
         self.queue.put(self._render)

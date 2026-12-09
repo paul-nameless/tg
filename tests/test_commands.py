@@ -82,7 +82,7 @@ class RunTest(unittest.TestCase):
         self.shown: list[str] = []
 
         def show(level: str, text: str) -> None:
-            self.shown.append(f"{level}: {text}")
+            self.shown.append(f"{level}: {text}" if level else text)
 
         self.ctrl.update_status = show  # ty: ignore[invalid-assignment]
 
@@ -96,7 +96,7 @@ class RunTest(unittest.TestCase):
         self.run_bg(
             'python3 -c \'import json,sys; print(json.load(sys.stdin)["msg"]["text"])\''
         )
-        self.assertEqual(self.shown[-1], "Info: text 5")
+        self.assertEqual(self.shown[-1], "text 5")
 
     def test_env_and_notes(self) -> None:
         note = '{"type": "note", "text": "seen $TG_MSG_ID"}'
