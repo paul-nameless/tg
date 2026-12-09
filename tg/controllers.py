@@ -1070,9 +1070,16 @@ class Controller:
         self.render_player()
 
     def jump_to(self, share: float) -> None:
-        if self.player.duration <= 0:
+        player = self.player
+        if share and player.duration <= 0:
             return self.present_info("Unknown length, can't jump")
-        self.player.seek(self.player.duration * share - self.player.position())
+        _, prefix, complete = player.source()
+        chat_id, msg_id = player.key or (0, 0)
+        msg = self.model.msgs.msgs.get(chat_id, {}).get(msg_id)
+        size = MsgProxy(msg).size if msg else 0
+        if not complete and size and share > prefix / size:
+            return self.present_info(f"Only {100 * prefix // size}% downloaded yet")
+        player.seek(player.duration * share - player.position())
 
     def show_key_hint(self, handlers: dict[str, HandlerType], prefix: str) -> None:
         hint = key_hint(handlers, prefix)

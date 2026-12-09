@@ -339,16 +339,21 @@ if __name__ == "__main__":
 
 
 class JumpTest(unittest.TestCase):
-    def menu(self, key: str, duration: int = 100) -> tuple[MagicMock, MagicMock]:
+    def menu(
+        self, key: str, duration: int = 100, prefix: int = 100
+    ) -> tuple[MagicMock, MagicMock]:
         ctrl = Controller.__new__(Controller)
         player = MagicMock()
         player.playing = True
         player.duration = duration
         player.position.return_value = 30.0
+        player.source.return_value = ("/a.mp3", prefix, prefix == 100)
+        player.key = (5, 3)
         info = MagicMock()
         ctrl.player = player
         ctrl.present_info = info
         ctrl.model = MagicMock()
+        ctrl.model.msgs.msgs = {5: {3: voice(3)}}
         ctrl.queue = MagicMock()
         ctrl.view = MagicMock()
         ctrl.view.get_key.return_value = key
@@ -367,4 +372,15 @@ class JumpTest(unittest.TestCase):
     def test_unknown_length_does_not_jump(self) -> None:
         player, info = self.menu("5", duration=0)
         player.seek.assert_not_called()
-        info.assert_called_once()
+        info.assert_called_once_with("Unknown length, can't jump")
+
+    def test_zero_works_without_length(self) -> None:
+        player, _ = self.menu("0", duration=0)
+        player.seek.assert_called_once_with(-30.0)
+
+    def test_no_jump_past_the_downloaded_part(self) -> None:
+        player, info = self.menu("9", prefix=10**5)
+        player.seek.assert_not_called()
+        info.assert_called_once_with("Only 10% downloaded yet")
+        player, _ = self.menu("9", prefix=10**6)
+        player.seek.assert_called_once_with(60.0)
