@@ -119,40 +119,24 @@ class StorageUsageTest(unittest.TestCase):
 
 
 class LimitCacheTest(unittest.TestCase):
-    def limit(self, size: Any, days: float | None, times: list[float]) -> MagicMock:
+    def limit(self, size: Any, times: list[float]) -> MagicMock:
         ctrl = Controller.__new__(Controller)
         tg = MagicMock()
         ctrl.tg = tg
         ctrl.cache_checked = float("-inf")
-        with (
-            patch.object(config, "CACHE_SIZE", size),
-            patch.object(config, "KEEP_MEDIA", days),
-        ):
+        with patch.object(config, "CACHE_SIZE", size):
             for now in times:
                 with patch("tg.controllers.time.monotonic", return_value=now):
                     ctrl.limit_cache()
         return tg
 
     def test_checks_at_most_once_an_hour(self) -> None:
-        tg = self.limit("2GB", 7, [10_000.0, 10_001.0, 13_700.0])
-        week = 7 * 24 * 60 * 60
-        self.assertEqual(
-            tg.optimize_storage.call_args_list, [call(2 * 10**9, ttl=week)] * 2
-        )
-
-    def test_no_size_limit_keeps_size_unbounded(self) -> None:
-        tg = self.limit(None, 7, [0.0])
-        size = tg.optimize_storage.call_args.args[0]
-        self.assertGreater(size, 10**15)
-
-    def test_huge_keep_media_fits_int32(self) -> None:
-        for days in (10**6, float("inf")):
-            tg = self.limit(None, days, [0.0])
-            self.assertLessEqual(tg.optimize_storage.call_args.kwargs["ttl"], 2**31 - 1)
+        tg = self.limit("2GB", [10_000.0, 10_001.0, 13_700.0])
+        self.assertEqual(tg.optimize_storage.call_args_list, [call(2 * 10**9)] * 2)
 
     def test_no_limits_or_bad_values_do_nothing(self) -> None:
         for size in (None, "lots", "0GB", "-1GB", 5, "infGB"):
-            tg = self.limit(size, None, [0.0])
+            tg = self.limit(size, [0.0])
             tg.optimize_storage.assert_not_called()
 
 

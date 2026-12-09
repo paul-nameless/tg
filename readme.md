@@ -223,9 +223,6 @@ MY_COLOR = 10
 # "private"; types left out use the name colors above
 CHAT_TYPE_COLORS = {"group": 13, "channel": 11, "secret": 9, "bot": 14}
 
-# delete cached files not opened for N days; None keeps them
-KEEP_MEDIA = 7
-
 FILE_PICKER_CMD = "yazi --chooser-file={file_path}"
 # FILE_PICKER_CMD = "ranger --choosefiles={file_path}"
 # FILE_PICKER_CMD = "nnn -p {file_path}"

@@ -100,7 +100,6 @@ USERS_COLORS: tuple[int, ...] | None = None
 MY_COLOR: int | None = 10
 CHAT_TYPE_COLORS: dict[str, int] = {"group": 13, "channel": 11, "secret": 9, "bot": 14}
 
-KEEP_MEDIA = 7
 
 _file_pickers = {
     "yazi": "yazi --chooser-file={file_path}",

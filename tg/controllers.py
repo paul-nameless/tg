@@ -72,9 +72,7 @@ SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
 STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
 STREAM_PREFIX = 32 * 1024
 CACHE_CHECK_SECONDS = 60 * 60
-MAX_INT32 = 2**31 - 1
-DAY = 24 * 60 * 60
-NO_SIZE_LIMIT = 2**53 - 1
+MAX_SIZE = 2**53 - 1
 STORAGE_TIMEOUT = 30
 PALETTE_SKIP = (
     "chat_commands",
@@ -332,9 +330,8 @@ class Controller:
         if now - self.cache_checked < CACHE_CHECK_SECONDS:
             return
         self.cache_checked = now
-        size, ttl = cache_limits()
-        if size or ttl:
-            self.tg.optimize_storage(size or NO_SIZE_LIMIT, ttl=ttl or MAX_INT32)
+        if size := cache_limit():
+            self.tg.optimize_storage(size)
 
     @bind(chat_handler, ["?"])
     def show_chat_help(self) -> str | None:
@@ -1898,20 +1895,17 @@ def emoji_name(emoji: str) -> str:
     )
 
 
-def cache_limits() -> tuple[int, int]:
-    size = 0
-    if config.CACHE_SIZE is not None:
-        try:
-            size = parse_size(str(config.CACHE_SIZE))
-        except (ValueError, KeyError, IndexError, OverflowError):
-            pass
-        if not 0 < size <= NO_SIZE_LIMIT:
-            log.warning("CACHE_SIZE must be like 5GB, got %r", config.CACHE_SIZE)
-            size = 0
-    days = config.KEEP_MEDIA
-    keep = isinstance(days, (int, float)) and days > 0
-    ttl = int(min(days, MAX_INT32 // DAY) * DAY) if keep else 0
-    return size, ttl
+def cache_limit() -> int:
+    if config.CACHE_SIZE is None:
+        return 0
+    try:
+        size = parse_size(str(config.CACHE_SIZE))
+    except (ValueError, KeyError, IndexError, OverflowError):
+        size = 0
+    if not 0 < size <= MAX_SIZE:
+        log.warning("CACHE_SIZE must be like 5GB, got %r", config.CACHE_SIZE)
+        return 0
+    return size
 
 
 def can_stream(msg: MsgProxy) -> bool:
