@@ -1515,6 +1515,7 @@ class Controller:
         self.render()
 
     def run(self) -> None:
+        self.limit_cache()
         try:
             self.handle(chat_handler, 0.5)
             self.queue.put(self.close)
@@ -1901,13 +1902,14 @@ def cache_limits() -> tuple[int, int]:
     if config.CACHE_SIZE is not None:
         try:
             size = parse_size(str(config.CACHE_SIZE))
-        except (ValueError, KeyError, IndexError):
+        except (ValueError, KeyError, IndexError, OverflowError):
             pass
-        if size <= 0:
+        if not 0 < size <= NO_SIZE_LIMIT:
             log.warning("CACHE_SIZE must be like 5GB, got %r", config.CACHE_SIZE)
             size = 0
     days = config.KEEP_MEDIA
-    ttl = int(days * 24 * 60 * 60) if isinstance(days, (int, float)) and days > 0 else 0
+    keep = isinstance(days, (int, float)) and days > 0
+    ttl = min(int(days * 24 * 60 * 60), MAX_INT32) if keep else 0
     return size, ttl
 
 

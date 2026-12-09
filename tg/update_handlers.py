@@ -271,6 +271,8 @@ def update_message_send_succeeded(
 def update_file(controller: Controller, update: dict[str, Any]) -> None:
     file_id = update["file"]["id"]
     local = update["file"]["local"]
+    if local.get("is_downloading_completed"):
+        controller.limit_cache()
     chat_id, msg_id = controller.model.downloads.get(file_id, (None, None))
     if chat_id is None or msg_id is None:
         if not local.get("path") and not local.get("is_downloading_completed"):
@@ -288,7 +290,6 @@ def update_file(controller: Controller, update: dict[str, Any]) -> None:
         controller.play_msg(proxy, request=False)
     if proxy.is_downloaded:
         controller.model.downloads.pop(file_id)
-        controller.limit_cache()
 
 
 @update_handler("updateMessageContentOpened")
@@ -384,13 +385,19 @@ def update_user_chat_action(controller: Controller, update: dict[str, Any]) -> N
 
 
 def forget_file(controller: Controller, file_id: int, local: dict[str, Any]) -> None:
-    for chat_id, msgs in controller.model.msgs.msgs.items():
-        stale = [
-            proxy
-            for proxy in map(MsgProxy, msgs.values())
-            if proxy.file_id == file_id and proxy.local.get("is_downloading_completed")
-        ]
+    model = controller.model.msgs
+    with model.lock:
+        chats = [(chat_id, list(msgs.values())) for chat_id, msgs in model.msgs.items()]
+    for chat_id, msgs in chats:
+        stale = [proxy for proxy in map(MsgProxy, msgs) if has_file(proxy, file_id)]
         for proxy in stale:
             proxy.local = local
         if stale:
             controller.render_msgs_of(chat_id)
+
+
+def has_file(proxy: MsgProxy, file_id: int) -> bool:
+    try:
+        return proxy.file_id == file_id and proxy.is_downloaded
+    except (KeyError, IndexError, TypeError):
+        return False

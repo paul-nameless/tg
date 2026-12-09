@@ -145,8 +145,12 @@ class LimitCacheTest(unittest.TestCase):
         size = tg.optimize_storage.call_args.args[0]
         self.assertGreater(size, 10**15)
 
+    def test_huge_keep_media_fits_int32(self) -> None:
+        tg = self.limit(None, 10**6, [0.0])
+        self.assertEqual(tg.optimize_storage.call_args.kwargs["ttl"], 2**31 - 1)
+
     def test_no_limits_or_bad_values_do_nothing(self) -> None:
-        for size in (None, "lots", "0GB", "-1GB", 5):
+        for size in (None, "lots", "0GB", "-1GB", 5, "infGB"):
             tg = self.limit(size, None, [0.0])
             tg.optimize_storage.assert_not_called()
 
@@ -185,6 +189,35 @@ class ForgetFileTest(unittest.TestCase):
         update_file(controller, {"file": {"id": 70, "local": local}})
         self.assertFalse(MsgProxy(audio).is_downloaded)
         controller.render_msgs_of.assert_called_once_with(5)
+
+    def test_odd_msgs_do_not_stop_the_sweep(self) -> None:
+        sticker = {"id": 6, "content": {"@type": "messageSticker", "sticker": {}}}
+        audio = {
+            "id": 7,
+            "content": {
+                "@type": "messageAudio",
+                "audio": {
+                    "audio": {
+                        "id": 70,
+                        "local": {"path": "/x.mp3", "is_downloading_completed": True},
+                    }
+                },
+            },
+        }
+        controller = MagicMock()
+        controller.model.downloads = {}
+        controller.model.msgs.msgs = {5: {6: sticker, 7: audio}}
+        local = {"path": "", "is_downloading_completed": False}
+        update_file(controller, {"file": {"id": 70, "local": local}})
+        self.assertFalse(MsgProxy(audio).is_downloaded)
+
+    def test_download_in_unloaded_chat_checks_the_cache(self) -> None:
+        controller = MagicMock()
+        controller.model.downloads = {70: (5, 7)}
+        controller.model.msgs.msgs = {}
+        local = {"path": "/v.oga", "is_downloading_completed": True}
+        update_file(controller, {"file": {"id": 70, "local": local}})
+        controller.limit_cache.assert_called_once_with()
 
     def test_finished_download_checks_the_cache(self) -> None:
         voice = {
