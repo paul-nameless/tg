@@ -119,7 +119,7 @@ class StorageUsageTest(unittest.TestCase):
 
 
 class LimitCacheTest(unittest.TestCase):
-    def limit(self, size: Any, days: int | None, times: list[float]) -> MagicMock:
+    def limit(self, size: Any, days: float | None, times: list[float]) -> MagicMock:
         ctrl = Controller.__new__(Controller)
         tg = MagicMock()
         ctrl.tg = tg
@@ -146,8 +146,9 @@ class LimitCacheTest(unittest.TestCase):
         self.assertGreater(size, 10**15)
 
     def test_huge_keep_media_fits_int32(self) -> None:
-        tg = self.limit(None, 10**6, [0.0])
-        self.assertEqual(tg.optimize_storage.call_args.kwargs["ttl"], 2**31 - 1)
+        for days in (10**6, float("inf")):
+            tg = self.limit(None, days, [0.0])
+            self.assertLessEqual(tg.optimize_storage.call_args.kwargs["ttl"], 2**31 - 1)
 
     def test_no_limits_or_bad_values_do_nothing(self) -> None:
         for size in (None, "lots", "0GB", "-1GB", 5, "infGB"):

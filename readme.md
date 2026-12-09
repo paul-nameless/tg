@@ -234,7 +234,7 @@ MAILCAP_FILE = os.path.expanduser("~/.config/mailcap")
 
 DOWNLOAD_DIR = os.path.expanduser("~/Downloads/")  # copy file to this dir
 
-# max cache size, checked after a download at most once an hour, least recently opened go first; None for no limit. "storage usage" in the ; palette shows it
+# max cache size, checked at start and after downloads at most once an hour, least recently opened go first; None for no limit. "storage usage" in the ; palette shows it
 CACHE_SIZE = "5GB"
 
 # date shown between messages of different days, e.g. "%m/%d/%Y" or "%x" for your locale

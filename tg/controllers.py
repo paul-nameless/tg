@@ -73,6 +73,7 @@ STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
 STREAM_PREFIX = 32 * 1024
 CACHE_CHECK_SECONDS = 60 * 60
 MAX_INT32 = 2**31 - 1
+DAY = 24 * 60 * 60
 NO_SIZE_LIMIT = 2**53 - 1
 STORAGE_TIMEOUT = 30
 PALETTE_SKIP = (
@@ -1909,7 +1910,7 @@ def cache_limits() -> tuple[int, int]:
             size = 0
     days = config.KEEP_MEDIA
     keep = isinstance(days, (int, float)) and days > 0
-    ttl = min(int(days * 24 * 60 * 60), MAX_INT32) if keep else 0
+    ttl = int(min(days, MAX_INT32 // DAY) * DAY) if keep else 0
     return size, ttl
 
 
