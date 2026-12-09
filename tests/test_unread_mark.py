@@ -2,13 +2,13 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from tests.test_msg_render import row_text, text_msg
+from tests.helpers import row_text, text_msg
 from tg.views import MsgView, read_point
 
 
 def msgs(ids: list[int], mine: int = 0) -> list[tuple[int, dict[str, Any]]]:
     return [
-        (i, {**text_msg(f"msg {m}").msg, "id": m, "is_outgoing": m == mine})
+        (i, {**text_msg(f"msg {m}"), "id": m, "is_outgoing": m == mine})
         for i, m in enumerate(sorted(ids, reverse=True))
     ]
 

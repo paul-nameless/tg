@@ -5,8 +5,8 @@ from typing import Any
 from unittest import mock
 from unittest.mock import patch
 
+from tests.helpers import make_controller, text_msg
 from tg import controllers, utils, views
-from tg.controllers import Controller
 from tg.input import Editor, emojis, scroll_line
 from tg.tdlib import ChatAction
 from tg.views import StatusView
@@ -219,11 +219,8 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(self.run_keys([":", "\n"], pick_emoji=lambda: ":)"), ":)")
 
 
-def text_msg(text: str, user_id: int) -> dict[str, Any]:
-    return {
-        "sender_id": {"user_id": user_id},
-        "content": {"@type": "messageText", "text": {"text": text}},
-    }
+def typed(text: str, user_id: int) -> dict[str, Any]:
+    return text_msg(text, sender_id={"user_id": user_id})
 
 
 class TypeMsgTest(unittest.TestCase):
@@ -231,15 +228,12 @@ class TypeMsgTest(unittest.TestCase):
         self.model = mock.Mock()
         self.model.msgs.lock = RLock()
         self.model.msgs.msgs = {
-            7: {2: text_msg("later", 1), 1: text_msg("mine", 1), 3: text_msg("x", 5)}
+            7: {2: typed("later", 1), 1: typed("mine", 1), 3: typed("x", 5)}
         }
         self.model.is_me.side_effect = lambda user_id: user_id == 1
         self.tg = mock.Mock()
         self.view = mock.Mock()
-        self.ctrl = Controller.__new__(Controller)
-        self.ctrl.model = self.model
-        self.ctrl.tg = self.tg
-        self.ctrl.view = self.view
+        self.ctrl = make_controller(model=self.model, tg=self.tg, view=self.view)
         self.history: list[str] = []
 
     def type_msg(self, result: str | None) -> str | None:

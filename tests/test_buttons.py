@@ -6,6 +6,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller, row_text, text_msg
 from tg import config
 from tg.buttons import Button, msg_buttons, picker_rows
 from tg.controllers import Controller
@@ -24,17 +25,7 @@ def inline(label: str, kind: str, **fields: Any) -> dict[str, Any]:
 
 
 def bot_msg(markup: dict[str, Any] | None, text: str = "Pick one") -> MsgProxy:
-    return MsgProxy(
-        {
-            "@type": "message",
-            "id": 9,
-            "chat_id": 5,
-            "date": 0,
-            "sender_id": {},
-            "content": {"@type": "messageText", "text": {"text": text}},
-            "reply_markup": markup,
-        }
-    )
+    return MsgProxy(text_msg(text, id=9, chat_id=5, date=0, reply_markup=markup))
 
 
 INLINE = {
@@ -133,7 +124,7 @@ class ButtonsRowsTest(unittest.TestCase):
         msg = bot_msg(INLINE, "\n".join(str(i) for i in range(20)))
         with patch.object(config, "MSG_MAX_LINES", 5):
             rows, _ = view._msg_rows(msg, False)
-        texts = ["".join(text for text, _ in row) for row in rows]
+        texts = [row_text(row) for row in rows]
         self.assertIn("… +16 lines", texts[4])
         self.assertIn(f"{NB}Yes{NB}", texts[5])
         self.assertEqual(len(rows), 8)
@@ -157,12 +148,13 @@ def controller_for(msg: MsgProxy) -> tuple[Controller, MagicMock]:
     mocks = MagicMock()
     mocks.model.current_msg = msg.msg
     mocks.model.users.get_user_label.return_value = "Bot\x1b[31m"
-    controller = Controller.__new__(Controller)
-    controller.model = mocks.model
-    controller.view = mocks.view
-    controller.tg = mocks.tg
-    controller.present_info = mocks.info
-    controller.present_error = mocks.error
+    controller = make_controller(
+        model=mocks.model,
+        view=mocks.view,
+        tg=mocks.tg,
+        present_info=mocks.info,
+        present_error=mocks.error,
+    )
     return controller, mocks
 
 

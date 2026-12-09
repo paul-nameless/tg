@@ -2,6 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, call, patch
 
+from tests.helpers import make_controller
 from tg import config, storage
 from tg.controllers import Controller, chat_handler, msg_handler
 from tg.msg import MsgProxy
@@ -46,15 +47,14 @@ class UsageTest(unittest.TestCase):
 
 
 def controller(answer: str | None, picked: str) -> tuple[Controller, MagicMock, Any]:
-    ctrl = Controller.__new__(Controller)
     tg = MagicMock()
     tg.get_storage_statistics.return_value.error = False
     tg.get_storage_statistics.return_value.update = stats()
-    ctrl.tg = tg
-    ctrl.view = MagicMock()
-    ctrl.view.status.get_input.return_value = answer
-    ctrl.present_info = MagicMock()
-    ctrl.present_error = MagicMock()
+    view = MagicMock()
+    view.status.get_input.return_value = answer
+    ctrl = make_controller(
+        tg=tg, view=view, present_info=MagicMock(), present_error=MagicMock()
+    )
 
     def call(cmd: str) -> None:
         out = cmd.rsplit("> ", 1)[1]
@@ -120,10 +120,8 @@ class StorageUsageTest(unittest.TestCase):
 
 class LimitCacheTest(unittest.TestCase):
     def limit(self, size: Any, times: list[float]) -> MagicMock:
-        ctrl = Controller.__new__(Controller)
         tg = MagicMock()
-        ctrl.tg = tg
-        ctrl.cache_checked = float("-inf")
+        ctrl = make_controller(tg=tg)
         with patch.object(config, "CACHE_SIZE", size):
             for now in times:
                 with patch("tg.controllers.time.monotonic", return_value=now):

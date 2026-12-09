@@ -2,6 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller, text_msg
 from tg.controllers import Controller
 from tg.msg import MsgProxy
 from tg.tdlib import is_muted
@@ -48,27 +49,18 @@ class IsMutedTest(unittest.TestCase):
 
 
 def message(chat_id: int, sender: dict[str, Any]) -> MsgProxy:
-    return MsgProxy(
-        {
-            "@type": "message",
-            "id": 1,
-            "chat_id": chat_id,
-            "sender_id": sender,
-            "content": {"@type": "messageText", "text": {"text": "hello"}},
-        }
-    )
+    return MsgProxy(text_msg("hello", chat_id=chat_id, sender_id=sender))
 
 
 def controller(scopes_muted: dict[str, bool]) -> Controller:
-    ctrl = Controller.__new__(Controller)
-    ctrl.model = MagicMock()
-    ctrl.model.chats.chats = [CHANNEL, GROUP]
-    ctrl.model.chats.is_muted = lambda c: is_muted(
+    model = MagicMock()
+    model.chats.chats = [CHANNEL, GROUP]
+    model.chats.is_muted = lambda c: is_muted(
         c, lambda scope: scopes_muted.get(scope, False)
     )
-    ctrl.model.is_me.return_value = False
-    ctrl.model.users.get_user_label.return_value = "Bob"
-    return ctrl
+    model.is_me.return_value = False
+    model.users.get_user_label.return_value = "Bob"
+    return make_controller(model=model)
 
 
 class NotifyTest(unittest.TestCase):

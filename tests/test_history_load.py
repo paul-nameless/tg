@@ -2,6 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller
 from tg import models
 from tg.controllers import Controller
 from tg.models import Model
@@ -242,10 +243,9 @@ class HistoryLoadTest(unittest.TestCase):
 
 class PrevMsgTest(unittest.TestCase):
     def test_k_at_oldest_loaded_msg_still_redraws(self) -> None:
-        controller = Controller.__new__(Controller)
-        mocks = MagicMock()
-        controller.model = mocks.model
-        mocks.model.prev_msg.return_value = False
+        model = MagicMock()
+        model.prev_msg.return_value = False
+        controller = make_controller(model=model)
         with patch.object(Controller, "render_msgs") as render:
             controller.prev_msg()
         render.assert_called_once()

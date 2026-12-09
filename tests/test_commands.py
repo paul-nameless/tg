@@ -5,19 +5,9 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from tests.helpers import make_controller, text_msg
 from tg import commands, controllers
-from tg.controllers import Controller
 from tg.models import Model
-
-
-def msg(msg_id: int, text: str) -> dict[str, Any]:
-    return {
-        "id": msg_id,
-        "chat_id": 7,
-        "date": 1,
-        "sender_id": {"user_id": 1},
-        "content": {"@type": "messageText", "text": {"text": text}},
-    }
 
 
 def model_with(ids: list[int], current: int = 0) -> Model:
@@ -26,7 +16,9 @@ def model_with(ids: list[int], current: int = 0) -> Model:
     model.users.get_user_label = mock.Mock(return_value="Me")
     model.msgs.msg_ids[7] = ids
     for msg_id in ids:
-        model.msgs.msgs[7][msg_id] = msg(msg_id, f"text {msg_id}")
+        model.msgs.msgs[7][msg_id] = text_msg(
+            f"text {msg_id}", id=msg_id, chat_id=7, date=1, sender_id={"user_id": 1}
+        )
     model.msgs.current_msgs[7] = current
     return model
 
@@ -71,14 +63,10 @@ class PayloadTest(unittest.TestCase):
 
 class RunTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.ctrl = Controller.__new__(Controller)
-        self.ctrl.model = model_with([5])
+        self.hooks = mock.Mock()
+        self.ctrl = make_controller(model=model_with([5]), hooks=self.hooks)
         self.ctrl.model.chats.chats = [CHAT]
         self.ctrl.model.current_chat = 0
-        self.hooks = mock.Mock()
-        self.ctrl.hooks = self.hooks
-        self.ctrl.view = mock.Mock()
-        self.ctrl.queue = mock.Mock()
         self.shown: list[str] = []
 
         def show(level: str, text: str) -> None:

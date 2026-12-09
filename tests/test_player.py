@@ -5,11 +5,11 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller, player_controller, voice
 from tg import config
 from tg.controllers import (
     PALETTE_KEY,
     PLAYER_KEY,
-    Controller,
     chat_handler,
     free_key,
     msg_handler,
@@ -140,77 +140,9 @@ class PlayerTest(unittest.TestCase):
         on_error.assert_not_called()
 
 
-def voice(
-    msg_id: int,
-    downloaded: bool = True,
-    kind: str = "messageVoiceNote",
-    prefix: int = 0,
-) -> dict[str, Any]:
-    file = {
-        "id": msg_id * 10,
-        "size": 10**6,
-        "local": {
-            "path": f"/tmp/{msg_id}.oga" if downloaded or prefix else "",
-            "is_downloading_completed": downloaded,
-            "downloaded_prefix_size": prefix,
-        },
-    }
-    content: dict[str, Any] = {"@type": kind, "is_listened": True}
-    if kind == "messageVoiceNote":
-        content["voice_note"] = {
-            "duration": 30,
-            "voice": file,
-            "mime_type": "audio/ogg",
-        }
-    else:
-        content["text"] = {"text": "hi"}
-    return {
-        "@type": "message",
-        "id": msg_id,
-        "chat_id": 5,
-        "date": 0,
-        "sender_id": {"user_id": 1},
-        "content": content,
-    }
-
-
-class Mocks:
-    def __init__(self) -> None:
-        self.player = MagicMock()
-        self.player.key = None
-        self.player.playing = False
-        self.tg = MagicMock()
-        self.download = MagicMock()
-        self.info = MagicMock()
-        self.error = MagicMock()
-        self.stream = MagicMock()
-        self.stream.url.return_value = "http://127.0.0.1:5/t/30"
-
-
-def controller(msgs: list[dict[str, Any]]) -> tuple[Controller, Mocks]:
-    m = Mocks()
-    ctrl = Controller.__new__(Controller)
-    ctrl.model = MagicMock()
-    ctrl.model.msgs.msgs = {5: {msg["id"]: msg for msg in msgs}}
-    ctrl.model.msgs.msg_ids = {5: [msg["id"] for msg in msgs]}
-    ctrl.model.users.get_user_label.return_value = "Bob"
-    ctrl.model.downloads = {}
-    ctrl.tg = m.tg
-    ctrl.player = m.player
-    ctrl.stream = m.stream
-    ctrl.playing_kind = None
-    ctrl.voice_speed = 1.5
-    ctrl.resume = None
-    ctrl.download = m.download
-    ctrl.present_info = m.info
-    ctrl.present_error = m.error
-    ctrl.ticker = MagicMock()
-    return ctrl, m
-
-
 class ControllerPlayerTest(unittest.TestCase):
     def test_play_downloaded_voice_marks_it_listened(self) -> None:
-        ctrl, m = controller([voice(3)])
+        ctrl, m = player_controller([voice(3)])
         ctrl.play_msg(MsgProxy(voice(3)))
         args = m.player.play.call_args.args
         self.assertEqual(args[:4], ("Bob · voice", 30, (5, 3), 1.5))
@@ -219,7 +151,7 @@ class ControllerPlayerTest(unittest.TestCase):
         m.stream.url.assert_not_called()
 
     def test_not_downloaded_voice_streams_at_once(self) -> None:
-        ctrl, m = controller([voice(3, downloaded=False)])
+        ctrl, m = player_controller([voice(3, downloaded=False)])
         ctrl.play_msg(MsgProxy(voice(3, downloaded=False)))
         source = m.player.play.call_args.args[4]
         self.assertEqual(source(), "http://127.0.0.1:5/t/30")
@@ -232,13 +164,15 @@ class ControllerPlayerTest(unittest.TestCase):
     def test_msg_without_file_is_an_error(self) -> None:
         msg = voice(3, downloaded=False)
         msg["content"]["voice_note"]["voice"]["id"] = 0
-        ctrl, m = controller([msg])
+        ctrl, m = player_controller([msg])
         ctrl.play_msg(MsgProxy(msg))
         m.error.assert_called_once()
         m.player.play.assert_not_called()
 
     def test_streaming_keeps_a_full_download_alive(self) -> None:
-        ctrl, _ = controller([voice(3, downloaded=False), voice(4, downloaded=False)])
+        ctrl, _ = player_controller(
+            [voice(3, downloaded=False), voice(4, downloaded=False)]
+        )
         ctrl.model.streamed = set()
         ctrl.model.downloads = {40: (5, 4)}
         ctrl.play_msg(MsgProxy(voice(3, downloaded=False)))
@@ -247,7 +181,7 @@ class ControllerPlayerTest(unittest.TestCase):
         self.assertEqual(ctrl.model.downloads, {40: (5, 4), 30: (5, 3)})
 
     def test_stream_stops_when_player_stops(self) -> None:
-        ctrl, m = controller([])
+        ctrl, m = player_controller([])
         ctrl.render_player = MagicMock()
         ctrl.render_msgs_of = MagicMock()
         ctrl.model.playing = None
@@ -259,7 +193,7 @@ class ControllerPlayerTest(unittest.TestCase):
         m.stream.stop.assert_called_once()
 
     def test_recording_pauses_the_player(self) -> None:
-        ctrl, m = controller([])
+        ctrl, m = player_controller([])
         m.player.playing = True
         m.player.paused_at = None
         ctrl.view = MagicMock()
@@ -269,14 +203,14 @@ class ControllerPlayerTest(unittest.TestCase):
         self.assertEqual(m.player.toggle_pause.call_count, 2)
 
     def test_enter_on_playing_msg_pauses(self) -> None:
-        ctrl, m = controller([voice(3)])
+        ctrl, m = player_controller([voice(3)])
         m.player.key = (5, 3)
         m.player.playing = True
         ctrl.play_msg(MsgProxy(voice(3)))
         m.player.toggle_pause.assert_called_once()
 
     def test_next_skips_other_kinds_and_auto_next_is_guarded(self) -> None:
-        ctrl, m = controller([voice(9), voice(8, kind="messageText"), voice(7)])
+        ctrl, m = player_controller([voice(9), voice(8, kind="messageText"), voice(7)])
         m.player.key = (5, 7)
         ctrl.playing_kind = "voice"
         ctrl.auto_next((5, 6))
@@ -333,19 +267,15 @@ if __name__ == "__main__":
 
 class JumpTest(unittest.TestCase):
     def menu(self, key: str, duration: int = 100) -> tuple[MagicMock, MagicMock]:
-        ctrl = Controller.__new__(Controller)
         player = MagicMock()
         player.playing = True
         player.duration = duration
         player.position.return_value = 30.0
         player.key = (5, 3)
         info = MagicMock()
-        ctrl.player = player
-        ctrl.present_info = info
-        ctrl.model = MagicMock()
-        ctrl.queue = MagicMock()
-        ctrl.view = MagicMock()
-        ctrl.view.get_key.return_value = key
+        view = MagicMock()
+        view.get_key.return_value = key
+        ctrl = make_controller(player=player, present_info=info, view=view)
         ctrl.render_player = MagicMock()
         ctrl.player_menu()
         return player, info

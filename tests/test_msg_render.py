@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import row_text, text_msg
 from tg import config
 from tg.msg import MsgProxy
 from tg.utils import entity_urls, string_len_dwc, wrap_spans
@@ -10,26 +11,6 @@ from tg.views import BOLD, DIM, FLAGS, MSG_INDENT, UNDERLINE, MsgView, format_te
 
 IND = " " * MSG_INDENT
 LOCAL = {"is_downloading_completed": True, "is_downloading_active": False}
-
-
-def row_text(row: list[tuple[str, int]]) -> str:
-    return "".join(text for text, _ in row)
-
-
-def text_msg(text: str, entities: list[dict[str, Any]] | None = None) -> MsgProxy:
-    return MsgProxy(
-        {
-            "@type": "message",
-            "id": 1,
-            "chat_id": 1,
-            "date": int(datetime(2026, 12, 1, 21, 58, 23).timestamp()),
-            "sender_id": {},
-            "content": {
-                "@type": "messageText",
-                "text": {"text": text, "entities": entities or []},
-            },
-        }
-    )
 
 
 def entity(kind: str, offset: int, length: int, **extra: Any) -> dict[str, Any]:
@@ -119,7 +100,7 @@ class MsgRowsTest(unittest.TestCase):
         return rows
 
     def test_time_on_first_line_at_right_edge(self) -> None:
-        rows = self.rows(self.view(width=30), text_msg("hello\nworld"))
+        rows = self.rows(self.view(width=30), MsgProxy(text_msg("hello\nworld")))
         texts = [row_text(r) for r in rows]
         self.assertEqual(texts, [f"{IND}hello" + " " * 16 + "21:58", f"{IND}world"])
         self.assertEqual(string_len_dwc(texts[0]), 29)
@@ -128,7 +109,7 @@ class MsgRowsTest(unittest.TestCase):
         view = self.view(width=40)
         voice = MsgProxy(
             {
-                **text_msg("").msg,
+                **text_msg(""),
                 "content": {
                     "@type": "messageVoiceNote",
                     "voice_note": {
@@ -141,7 +122,7 @@ class MsgRowsTest(unittest.TestCase):
         )
         with patch.object(config, "MSG_KIND_GLYPHS", {}):
             media = row_text(self.rows(view, voice)[0])
-        text = row_text(self.rows(view, text_msg("hello"))[0])
+        text = row_text(self.rows(view, MsgProxy(text_msg("hello")))[0])
         self.assertEqual(string_len_dwc(media), string_len_dwc(text))
         self.assertTrue(media.endswith("21:58"))
         self.assertTrue(media.startswith("🎤 voice 0:39"))
@@ -149,7 +130,7 @@ class MsgRowsTest(unittest.TestCase):
     def test_flags_and_edited_mark_before_time(self) -> None:
         view = self.view(width=30)
         view._get_flags = lambda msg_proxy: "✓✓"
-        msg = text_msg("hi\nthere")
+        msg = MsgProxy(text_msg("hi\nthere"))
         msg.msg["edit_date"] = 1
         with patch.object(config, "MSG_FLAGS", {}):
             rows = self.rows(view, msg)
@@ -163,12 +144,12 @@ class MsgRowsTest(unittest.TestCase):
         view._get_flags = lambda msg_proxy: "✓✓"
         view._is_marked = lambda msg_proxy: True
         with patch.object(config, "MSG_FLAGS", {}):
-            row = row_text(self.rows(view, text_msg("hi"))[0])
+            row = row_text(self.rows(view, MsgProxy(text_msg("hi")))[0])
         self.assertTrue(row.endswith("✓✓ ▣ 21:58"))
         self.assertEqual(string_len_dwc(row), 29)
 
     def test_text_wraps_before_time(self) -> None:
-        rows = self.rows(self.view(width=30), text_msg("word " * 10))
+        rows = self.rows(self.view(width=30), MsgProxy(text_msg("word " * 10)))
         self.assertTrue(row_text(rows[0]).endswith(" 21:58"))
         self.assertEqual(row_text(rows[0]), f"{IND}word word word word  21:58")
 
@@ -176,9 +157,9 @@ class MsgRowsTest(unittest.TestCase):
         view = self.view(width=30)
         model = MagicMock()
         model.users.get_user_label.return_value = "Bro"
-        model.msgs.reply_message.return_value = text_msg("q " * 40).msg
+        model.msgs.reply_message.return_value = text_msg("q " * 40)
         view.model = model
-        msg = text_msg("hi")
+        msg = MsgProxy(text_msg("hi"))
         msg.msg["reply_to"] = {
             "@type": "messageReplyToMessage",
             "chat_id": 1,
@@ -207,17 +188,17 @@ class MsgRowsTest(unittest.TestCase):
         view.model.selected = {1: []}
         view.model.is_me = lambda user_id: True
         with patch.object(config, "MSG_FLAGS", {}):
-            self.assertEqual(view._get_flags(text_msg("hi")), "✓✓")
+            self.assertEqual(view._get_flags(MsgProxy(text_msg("hi"))), "✓✓")
         with patch.object(config, "MSG_FLAGS", {"seen": "read"}):
-            self.assertEqual(view._get_flags(text_msg("hi")), "read")
+            self.assertEqual(view._get_flags(MsgProxy(text_msg("hi"))), "read")
 
     def test_rows_fit_pane(self) -> None:
         for width in (20, 50, 80):
-            rows = self.rows(self.view(width=width), text_msg("word " * 40))
+            rows = self.rows(self.view(width=width), MsgProxy(text_msg("word " * 40)))
             self.assertTrue(all(string_len_dwc(row_text(r)) < width for r in rows))
 
     def test_long_msg_collapses_unless_selected(self) -> None:
-        msg = text_msg("\n".join(str(i) for i in range(15)))
+        msg = MsgProxy(text_msg("\n".join(str(i) for i in range(15))))
         view = self.view()
         with patch.object(config, "MSG_MAX_LINES", 5):
             rows = self.rows(view, msg)
@@ -226,7 +207,7 @@ class MsgRowsTest(unittest.TestCase):
             self.assertEqual(len(self.rows(view, msg, selected=True)), 15)
 
     def test_selected_msg_and_name_fit_pane(self) -> None:
-        msg = text_msg("\n".join(str(i) for i in range(50)))
+        msg = MsgProxy(text_msg("\n".join(str(i) for i in range(50))))
         view = self.view(height=10)
         self.assertEqual(len(self.rows(view, msg, selected=True)), 8)
         items = view._place_msgs(0, [(0, msg.msg)], 0)
@@ -235,7 +216,7 @@ class MsgRowsTest(unittest.TestCase):
 
 class LinkPreviewTest(unittest.TestCase):
     def lines(self, preview: dict[str, Any], key: str = "link_preview") -> list[str]:
-        msg = text_msg("https://youtu.be/x")
+        msg = MsgProxy(text_msg("https://youtu.be/x"))
         msg.msg["content"][key] = preview
         return [row_text(line) for line in MsgView._link_preview(msg, 40)]
 
@@ -271,7 +252,7 @@ class LinkPreviewTest(unittest.TestCase):
         self.assertTrue(all(len(line) <= 40 for line in lines))
 
     def test_wide_pane_caps_characters(self) -> None:
-        msg = text_msg("https://x")
+        msg = MsgProxy(text_msg("https://x"))
         long = {"title": "t" * 200, "description": {"text": "d" * 400}}
         msg.msg["content"]["link_preview"] = long
         title, description = [row_text(r) for r in MsgView._link_preview(msg, 500)]
@@ -302,7 +283,7 @@ class CollectTest(unittest.TestCase):
         noon = datetime.combine(date.today(), datetime.min.time()).replace(hour=12)
         msgs = []
         for i, (ago, sender) in enumerate(zip(days_ago, senders)):
-            msg = text_msg(f"m{i}").msg
+            msg = text_msg(f"m{i}")
             msg["date"] = int((noon - timedelta(days=ago)).timestamp())
             msg["sender_id"] = {"user_id": sender}
             msgs.append((i, msg))
@@ -358,7 +339,7 @@ class CollectOnceTest(unittest.TestCase):
         view._get_flags = lambda msg_proxy: ""
         msgs = []
         for i in range(30):
-            msg = text_msg("word " * 40).msg
+            msg = text_msg("word " * 40)
             msg["id"] = i
             msgs.append((i, msg))
         calls: list[int] = []
@@ -386,7 +367,7 @@ class ScrollTest(unittest.TestCase):
     def msgs(self, count: int, lines: int = 1) -> list[tuple[int, dict[str, Any]]]:
         result = []
         for i in range(count):
-            msg = text_msg("\n".join(f"m{i}.{j}" for j in range(lines))).msg
+            msg = text_msg("\n".join(f"m{i}.{j}" for j in range(lines)))
             msg["id"] = 1000 - i
             msg["sender_id"] = {"user_id": i % 2}
             result.append((i, msg))

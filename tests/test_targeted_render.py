@@ -2,6 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock
 
+from tests.helpers import make_controller
 from tg.controllers import Controller
 from tg.models import Model
 from tg.update_handlers import handlers
@@ -16,16 +17,18 @@ def chat(chat_id: int, **chat_type: Any) -> dict[str, Any]:
 
 
 def controller() -> Controller:
-    ctrl = Controller.__new__(Controller)
-    ctrl.model = Model(MagicMock())
+    view = MagicMock()
+    view.chats.page_size.return_value = 20
+    ctrl = make_controller(
+        model=Model(MagicMock()),
+        view=view,
+        render=MagicMock(),
+        render_chats=MagicMock(),
+        render_msgs=MagicMock(),
+    )
     ctrl.model.chats.chats = [chat(OPEN, supergroup_id=7), chat(SHOWN)]
     ctrl.model.chats.chats += [chat(100 + i) for i in range(30)] + [chat(HIDDEN)]
     ctrl.model.current_chat = 0
-    ctrl.view = MagicMock()
-    ctrl.view.chats.page_size.return_value = 20
-    ctrl.render = MagicMock()
-    ctrl.render_chats = MagicMock()
-    ctrl.render_msgs = MagicMock()
     return ctrl
 
 

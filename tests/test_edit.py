@@ -2,17 +2,11 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from tests.helpers import make_controller, text_msg
 from tg.controllers import Controller
 from tg.input import Editor
 
-
-def text_msg(text: str) -> dict[str, Any]:
-    return {
-        "id": 5,
-        "chat_id": 7,
-        "sender_id": {"user_id": 1},
-        "content": {"@type": "messageText", "text": {"text": text}},
-    }
+ME = {"user_id": 1}
 
 
 class EditTest(unittest.TestCase):
@@ -22,18 +16,15 @@ class EditTest(unittest.TestCase):
         self.model.msg_properties.return_value = {"can_be_edited": True}
         self.model.msgs.edit_message.return_value = True
         self.view = mock.Mock()
-        self.ctrl = Controller.__new__(Controller)
-        self.ctrl.model = self.model
-        self.ctrl.view = self.view
-        self.ctrl.queue = mock.Mock()
+        self.ctrl = make_controller(model=self.model, view=self.view)
         self.shown: list[str] = []
 
     def edit(self, text: str, typed: str | None) -> None:
-        self.model.current_msg = text_msg(text)
+        self.model.current_msg = text_msg(text, id=5, chat_id=7, sender_id=ME)
 
         def get_input(prefix: str, editor: Editor, _: Any) -> str | None:
             self.shown.append(f"{prefix}{editor.text}")
-            self.model.current_msg = {**text_msg("new"), "id": 6}
+            self.model.current_msg = text_msg("new", id=6, chat_id=7, sender_id=ME)
             return typed
 
         self.view.status.get_input.side_effect = get_input

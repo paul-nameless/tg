@@ -2,6 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import msg, row_text
 from tg import config, icons
 from tg.msg import MsgProxy
 from tg.utils import string_len_dwc
@@ -19,27 +20,13 @@ from tg.views import (
 
 
 def message(content: dict[str, Any], sender: int = 1, **extra: Any) -> MsgProxy:
-    return MsgProxy(
-        {
-            "@type": "message",
-            "id": 1,
-            "chat_id": 1,
-            "date": 0,
-            "sender_id": {"user_id": sender},
-            "content": content,
-            **extra,
-        }
-    )
+    return MsgProxy(msg(content, date=0, sender_id={"user_id": sender}, **extra))
 
 
 def users() -> MagicMock:
     users = MagicMock()
     users.get_user_label.side_effect = {1: "Paul", 2: "Bob"}.get
     return users
-
-
-def text(line: list[tuple[str, int]]) -> str:
-    return "".join(part for part, _ in line)
 
 
 class MsgKindsTest(unittest.TestCase):
@@ -62,16 +49,16 @@ class MsgKindsTest(unittest.TestCase):
         call = {"@type": "messageCall", "is_video": False, "duration": 0}
         with patch.object(config, "MSG_KIND_GLYPHS", {}):
             line = media_line(message({**call, "discard_reason": missed}))
-            self.assertEqual(text(line), "📞 missed call")
+            self.assertEqual(row_text(line), "📞 missed call")
             out = message(
                 {**call, "duration": 151, "discard_reason": hung_up}, is_outgoing=True
             )
-            self.assertEqual(text(media_line(out)), "📞 outgoing call 2:31")
+            self.assertEqual(row_text(media_line(out)), "📞 outgoing call 2:31")
 
     def test_expired_and_unsupported_are_media(self) -> None:
         with patch.object(config, "MSG_KIND_GLYPHS", {}):
             expired = message({"@type": "messageExpiredPhoto"})
-            self.assertEqual(text(media_line(expired)), "⌛ expired photo")
+            self.assertEqual(row_text(media_line(expired)), "⌛ expired photo")
         unsupported = message({"@type": "messageUnsupported"})
         self.assertFalse(is_service(unsupported))
 
@@ -84,7 +71,7 @@ class MsgKindsTest(unittest.TestCase):
         played = media_line(message({**voice, "is_listened": True}))
         self.assertTrue(all(style & FLAGS for _, style in unplayed))
         self.assertFalse(any(style & FLAGS for _, style in played))
-        self.assertNotIn("new", text(unplayed))
+        self.assertNotIn("new", row_text(unplayed))
 
     def test_glyph_override_and_hidden(self) -> None:
         voice = message(
@@ -95,9 +82,9 @@ class MsgKindsTest(unittest.TestCase):
             }
         )
         with patch.object(config, "MSG_KIND_GLYPHS", {"voice": "V"}):
-            self.assertEqual(text(media_line(voice)), "V voice 0:03")
+            self.assertEqual(row_text(media_line(voice)), "V voice 0:03")
         with patch.object(config, "MSG_KIND_GLYPHS", {"voice": ""}):
-            self.assertEqual(text(media_line(voice)), "voice 0:03")
+            self.assertEqual(row_text(media_line(voice)), "voice 0:03")
 
 
 class ReviewFixesTest(unittest.TestCase):
@@ -130,7 +117,7 @@ class ReviewFixesTest(unittest.TestCase):
                 "poll": {"question": "Two\nlines?", "is_closed": False, "options": []},
             }
         )
-        self.assertNotIn("\n", text(media_line(poll)))
+        self.assertNotIn("\n", row_text(media_line(poll)))
         custom = message({"@type": "messageCustomServiceAction", "text": "a\nb"})
         self.assertEqual(service_text(custom, users()), "a b")
         empty = message({"@type": "messageCustomServiceAction", "text": ""})
@@ -162,11 +149,11 @@ class ReviewFixesTest(unittest.TestCase):
         pin = message({"@type": "messagePinMessage", "message_id": 5})
         with patch.object(config, "MSG_FLAGS", {"selected": "X"}):
             rows, _ = view._msg_rows(pin, False)
-        self.assertIn("X Paul pinned a message", text(rows[0]))
+        self.assertIn("X Paul pinned a message", row_text(rows[0]))
 
     def test_wide_glyph_keeps_gutter_width(self) -> None:
         row = gutter([("voice", 0)], "VOICE")
-        self.assertEqual(string_len_dwc(text(row[:3])), MSG_INDENT)
+        self.assertEqual(string_len_dwc(row_text(row[:3])), MSG_INDENT)
 
 
 class MediaPreviewTest(unittest.TestCase):
@@ -216,7 +203,7 @@ class MediaPreviewTest(unittest.TestCase):
 
     def test_msgs_pane_keeps_size_and_download_mark(self) -> None:
         with patch.object(config, "MSG_KIND_GLYPHS", {"video": ""}):
-            line = text(media_line(self.media("hi")))
+            line = row_text(media_line(self.media("hi")))
         self.assertIn("117.2KB", line)
         self.assertIn("↓", line)
 

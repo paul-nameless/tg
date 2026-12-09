@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller
 from tg import controllers
 from tg.controllers import Controller
 
@@ -8,8 +9,7 @@ from tg.controllers import Controller
 class ChatWriteTest(unittest.TestCase):
     def test_i_and_a_open_the_chat_with_that_key(self) -> None:
         for key in ("i", "a"):
-            ctrl = Controller.__new__(Controller)
-            ctrl.model = MagicMock()
+            ctrl = make_controller()
             ctrl.model.chats.chats = []
             ctrl.model.current_chat = 0
             with (
@@ -20,11 +20,10 @@ class ChatWriteTest(unittest.TestCase):
             handle.assert_called_once_with(controllers.msg_handler, 0.5, key)
 
     def test_first_key_runs_before_the_loop(self) -> None:
-        ctrl = Controller.__new__(Controller)
-        view = ctrl.view = MagicMock()
+        view, queue = MagicMock(), MagicMock()
         view.get_keys.side_effect = KeyboardInterrupt
-        ctrl.queue = MagicMock()
-        ctrl.queue.put.side_effect = lambda fun: fun()
+        queue.put.side_effect = lambda fun: fun()
+        ctrl = make_controller(view=view, queue=queue)
         ran = MagicMock()
         with patch.object(Controller, "resize"), self.assertRaises(KeyboardInterrupt):
             ctrl.handle({"i": ran}, 0.5, "i")

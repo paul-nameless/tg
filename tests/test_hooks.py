@@ -7,6 +7,7 @@ from collections import defaultdict
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import row_text, text_msg
 from tg import config
 from tg.hooks import Hooks, file_info, parse_line
 from tg.msg import MsgProxy
@@ -37,14 +38,13 @@ def voice(msg_id: int, sender: int, downloaded: bool = True) -> dict[str, Any]:
 
 
 def text(msg_id: int, sender: int, body: str) -> dict[str, Any]:
-    return {
-        "@type": "message",
-        "id": msg_id,
-        "chat_id": 10,
-        "date": 1700000000 + msg_id,
-        "sender_id": {"user_id": sender},
-        "content": {"@type": "messageText", "text": {"text": body, "entities": []}},
-    }
+    return text_msg(
+        body,
+        id=msg_id,
+        chat_id=10,
+        date=1700000000 + msg_id,
+        sender_id={"user_id": sender},
+    )
 
 
 def fake_model(msgs: list[dict[str, Any]]) -> MagicMock:
@@ -302,7 +302,7 @@ class MsgNoteTest(unittest.TestCase):
 
     def texts(self, selected: bool) -> list[str]:
         rows, _ = self.view()._msg_rows(MsgProxy(voice(1, FRIEND)), selected)
-        return ["".join(text for text, _ in row) for row in rows]
+        return [row_text(row) for row in rows]
 
     def test_note_under_its_msg(self) -> None:
         texts = self.texts(False)

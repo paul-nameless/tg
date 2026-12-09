@@ -2,8 +2,8 @@ import curses
 import unittest
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller
 from tg import config, utils, views
-from tg.controllers import Controller
 from tg.models import Model
 from tg.views import ChatView, StatusView, View
 
@@ -62,18 +62,15 @@ class MouseTest(unittest.TestCase):
         self.assertIsNone(chat_view(w=0).slot_at(0, 1))
 
     def test_click_selects_chat_on_scrolled_page(self) -> None:
-        ctrl = Controller.__new__(Controller)
-        ctrl.model = MagicMock()
-        ctrl.model.current_chat = 12
-        ctrl.model.chats_top = 4
-        ctrl.view = MagicMock()
-        ctrl.view.mouse = (3, 4)
-        ctrl.view.chats.slot_at.return_value = 3
-        ctrl.view.chats.page_size.return_value = 10
-        ctrl.render = MagicMock()
-        ctrl.click()
-        ctrl.model.set_current_chat.assert_called_once_with(4 + 3)
-        ctrl.render.assert_called_once()
+        model, view, render = MagicMock(), MagicMock(), MagicMock()
+        model.current_chat = 12
+        model.chats_top = 4
+        view.mouse = (3, 4)
+        view.chats.slot_at.return_value = 3
+        view.chats.page_size.return_value = 10
+        make_controller(model=model, view=view, render=render).click()
+        model.set_current_chat.assert_called_once_with(4 + 3)
+        render.assert_called_once()
 
     def test_chat_list_keeps_its_scroll_position(self) -> None:
         model = Model(MagicMock())

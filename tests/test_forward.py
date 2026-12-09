@@ -1,6 +1,7 @@
 import unittest
 from unittest import mock
 
+from tests.helpers import make_controller
 from tg.controllers import Controller
 
 
@@ -14,11 +15,7 @@ class ForwardTest(unittest.TestCase):
         self.model.msg_properties.return_value = {"can_be_forwarded": True}
         self.tg = mock.Mock()
         self.tg.forward_messages.return_value.error = False
-        self.ctrl = Controller.__new__(Controller)
-        self.ctrl.model = self.model
-        self.ctrl.tg = self.tg
-        self.ctrl.view = mock.Mock()
-        self.ctrl.queue = mock.Mock()
+        self.ctrl = make_controller(model=self.model, tg=self.tg)
 
     def forward(self, picked: int | None) -> None:
         with mock.patch.object(Controller, "pick_chat", return_value=picked):

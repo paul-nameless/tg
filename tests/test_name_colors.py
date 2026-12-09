@@ -7,7 +7,7 @@ from tg.utils import NAME_COLOR, get_color_by_str
 
 ME = 100
 NAMESAKE = 200
-from tests.test_msg_render import text_msg
+from tests.helpers import text_msg
 from tg.views import ChatView, MsgView, name_color
 
 
@@ -36,7 +36,7 @@ class NameColorTest(unittest.TestCase):
         view._get_flags = lambda msg_proxy: ""
         msgs = []
         for i, sender in enumerate((ME, NAMESAKE)):
-            msg = text_msg("hi").msg
+            msg = text_msg("hi")
             msg["id"] = i
             msg["sender_id"] = {"user_id": sender}
             msgs.append((i, msg))

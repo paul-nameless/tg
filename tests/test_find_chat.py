@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller
 from tg import config
 from tg.controllers import Controller
 from tg.models import Model
@@ -21,10 +22,8 @@ class FindChatTest(unittest.TestCase):
         model.users = MagicMock()
         model.users.get_me.return_value = {"id": 7}
         model.current_chat = current
-        controller = Controller.__new__(Controller)
-        controller.model = model
-        controller.view = MagicMock()
-        controller.render = MagicMock()
+        render = MagicMock()
+        controller = make_controller(model=model, render=render)
 
         def run(cmd: str) -> MagicMock:
             src, out = cmd.split(" < ", 1)[1].split(" > ")
@@ -37,7 +36,7 @@ class FindChatTest(unittest.TestCase):
         with patch("tg.controllers.suspend") as suspend:
             suspend.return_value.__enter__.return_value.call.side_effect = run
             controller.find_chat()
-        return controller, controller.render
+        return controller, render
 
     def test_rows_are_id_and_clean_title(self) -> None:
         with patch.object(config, "SAVED_MESSAGES", "Notes"):

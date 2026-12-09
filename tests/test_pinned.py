@@ -3,6 +3,7 @@ from collections import defaultdict
 from typing import Any
 from unittest import mock
 
+from tests.helpers import make_controller
 from tg import controllers, views
 from tg.controllers import Controller
 from tg.models import Model
@@ -55,9 +56,7 @@ class PinPickTest(unittest.TestCase):
     def setUp(self) -> None:
         self.model = mock.Mock()
         self.model.chats.id_by_index.return_value = 7
-        self.ctrl = Controller.__new__(Controller)
-        self.ctrl.model = self.model
-        self.ctrl.queue = mock.Mock()
+        self.ctrl = make_controller(model=self.model)
 
     def press(
         self, pins: list[dict[str, Any]] | None, picked: int | None = None
@@ -103,9 +102,7 @@ class NextPinTest(unittest.TestCase):
         self.model.fetch_pins.return_value = [{"id": 9}, {"id": 5}, {"id": 2}]
         self.model.current_chat_id = 7
         self.model.jump_to_msg.return_value = True
-        self.ctrl = Controller.__new__(Controller)
-        self.ctrl.model = self.model
-        self.ctrl.queue = mock.Mock()
+        self.ctrl = make_controller(model=self.model)
 
     def run_next(self) -> int:
         self.model.current_chat_id = self.model.chats.id_by_index.return_value

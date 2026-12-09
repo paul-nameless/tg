@@ -2,14 +2,12 @@ import unittest
 from queue import Queue
 from unittest import mock
 
-from tg.controllers import Controller
+from tests.helpers import make_controller
 
 
 class DrawQueueTest(unittest.TestCase):
     def test_queued_duplicates_run_once_in_last_position(self) -> None:
-        ctrl = Controller.__new__(Controller)
-        ctrl.queue = Queue()
-        ctrl.is_running = True
+        ctrl = make_controller(queue=Queue())
         calls: list[str] = []
         render = mock.Mock(side_effect=lambda: calls.append("render"))
         status = mock.Mock(side_effect=lambda: calls.append("status"))
@@ -24,9 +22,7 @@ class DrawQueueTest(unittest.TestCase):
         self.assertEqual(calls, ["status", "close"])
 
     def test_renders_before_a_resize_are_skipped(self) -> None:
-        ctrl = Controller.__new__(Controller)
-        ctrl.queue = Queue()
-        ctrl.is_running = True
+        ctrl = make_controller(queue=Queue())
         calls: list[str] = []
         for name in ("_render", "_render_chats", "_render_msgs", "_resize"):
             setattr(ctrl, name, mock.Mock(side_effect=lambda n=name: calls.append(n)))
@@ -42,9 +38,7 @@ class DrawQueueTest(unittest.TestCase):
         self.assertEqual(calls, ["_resize", "_render_chats"])
 
     def test_failing_task_does_not_stop_the_rest(self) -> None:
-        ctrl = Controller.__new__(Controller)
-        ctrl.queue = Queue()
-        ctrl.is_running = True
+        ctrl = make_controller(queue=Queue())
         done = mock.Mock(side_effect=lambda: setattr(ctrl, "is_running", False))
         ctrl.queue.put(mock.Mock(side_effect=RuntimeError))
         ctrl.queue.put(done)

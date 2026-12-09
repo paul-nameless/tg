@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from tests.test_player import controller, voice
+from tests.helpers import player_controller, temp_speed_file, voice
 from tg.controllers import Controller
 from tg.msg import MsgProxy
 from tg.player import load_resume, load_voice_speed, save_state, save_voice_speed
@@ -41,15 +41,10 @@ class StateFileTest(unittest.TestCase):
 
 class ResumeTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.dir = tempfile.TemporaryDirectory()
-        self.path = os.path.join(self.dir.name, "player.json")
-        patcher = patch("tg.controllers.SPEED_FILE", self.path)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.addCleanup(self.dir.cleanup)
+        self.path = temp_speed_file(self)
 
     def ctrl(self) -> tuple[Controller, MagicMock]:
-        ctrl, m = controller([voice(3), voice(4)])
+        ctrl, m = player_controller([voice(3), voice(4)])
         ctrl.resume = dict(SAVED)
         ctrl.render_player = MagicMock()
         ctrl.render_msgs_of = MagicMock()
@@ -109,21 +104,14 @@ class ResumeTest(unittest.TestCase):
 
 class SavedMsgTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.dir = tempfile.TemporaryDirectory()
-        patcher = patch(
-            "tg.controllers.SPEED_FILE", os.path.join(self.dir.name, "player.json")
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.addCleanup(self.dir.cleanup)
+        temp_speed_file(self)
 
     def go(
         self, chat_loaded: bool, found: bool
     ) -> tuple[Controller, MagicMock, MagicMock, MagicMock]:
-        ctrl, m = controller([voice(3)])
+        ctrl, m = player_controller([voice(3)])
         m.player.available.return_value = True
         ctrl.resume = dict(SAVED)
-        ctrl.loading_saved = False
         ctrl.render = MagicMock()
         ctrl.render_player = MagicMock()
         error = MagicMock()
@@ -156,7 +144,7 @@ class SavedMsgTest(unittest.TestCase):
         error.assert_called_once_with("Can't load the saved msg")
 
     def test_second_press_while_loading_is_ignored(self) -> None:
-        ctrl, _ = controller([voice(3)])
+        ctrl, _ = player_controller([voice(3)])
         ctrl.resume = dict(SAVED)
         ctrl.loading_saved = True
         model = MagicMock()

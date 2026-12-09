@@ -2,6 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller
 from tg.controllers import Controller, HandlerType
 
 
@@ -21,8 +22,7 @@ class PaletteTest(unittest.TestCase):
     rows = ""
 
     def pick(self, picked: str) -> str | None:
-        controller = Controller.__new__(Controller)
-        controller.view = MagicMock()
+        controller = make_controller()
 
         def run(cmd: str) -> MagicMock:
             src, out = cmd.split(" < ", 1)[1].split(" > ")

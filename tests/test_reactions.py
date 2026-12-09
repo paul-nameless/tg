@@ -2,6 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import row_text
 from tg import config
 from tg.controllers import emoji_name, reaction_choices
 from tg.msg import MsgProxy
@@ -89,7 +90,7 @@ class ReactionsInLongMsgTest(unittest.TestCase):
         view, msg = long_msg_view(30, [reaction({}, 2)])
         with patch.object(config, "MSG_MAX_LINES", 5):
             rows, _ = view._msg_rows(msg, False)
-        texts = ["".join(text for text, _ in row) for row in rows]
+        texts = [row_text(row) for row in rows]
         self.assertEqual(len(rows), 6)
         self.assertIn("… +16 lines", texts[4])
         self.assertIn("? 2", texts[5].replace("\xa0", " "))

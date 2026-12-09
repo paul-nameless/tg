@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller
 from tg import config
 from tg.controllers import Controller
 from tg.tdlib import Tdlib
@@ -9,11 +10,7 @@ from tg.views import View
 
 
 def controller_with(mocks: MagicMock) -> Controller:
-    controller = Controller.__new__(Controller)
-    controller.model = mocks.model
-    controller.view = mocks.view
-    controller.tg = mocks.tg
-    return controller
+    return make_controller(model=mocks.model, view=mocks.view, tg=mocks.tg)
 
 
 class UnreadCountTest(unittest.TestCase):

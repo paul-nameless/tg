@@ -1,13 +1,12 @@
 import unittest
 from unittest.mock import patch
 
+from tests.helpers import make_controller
 from tg import config
-from tg.controllers import Controller
 
 
 def chat_size(width: object, shown: bool = True) -> float:
-    controller = Controller.__new__(Controller)
-    controller.chat_list_in_msgs = shown
+    controller = make_controller(chat_list_in_msgs=shown)
     with patch.object(config, "CHAT_LIST_WIDTH", width):
         return controller.msgs_chat_size()
 

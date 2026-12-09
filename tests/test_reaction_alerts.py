@@ -3,6 +3,7 @@ from functools import partial
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller
 from tg.controllers import Controller
 from tg.update_handlers import (
     update_chat_unread_reaction_count,
@@ -36,21 +37,18 @@ def chat(**fields: Any) -> dict[str, Any]:
 
 
 def controller(chats: list[dict[str, Any]], muted: bool = False) -> Controller:
-    ctrl = Controller.__new__(Controller)
-    ctrl.seen_reactions = {}
-    ctrl.queue = MagicMock()
-    ctrl.model = MagicMock()
-    ctrl.model.chats.chats = chats
-    ctrl.model.chats.is_muted.return_value = muted
-    ctrl.model.is_me.side_effect = lambda user_id: user_id == 1
-    ctrl.model.users.get_user_label.return_value = "Bob"
-    ctrl.model.msgs.get_message.return_value = {
+    model = MagicMock()
+    model.chats.chats = chats
+    model.chats.is_muted.return_value = muted
+    model.is_me.side_effect = lambda user_id: user_id == 1
+    model.users.get_user_label.return_value = "Bob"
+    model.msgs.get_message.return_value = {
         "@type": "message",
         "id": 7,
         "sender_id": ME,
         "content": {"@type": "messageText", "text": {"text": "Fixed\nthe test"}},
     }
-    return ctrl
+    return make_controller(model=model)
 
 
 class FillTitleTest(unittest.TestCase):
@@ -220,9 +218,8 @@ class ReactionUpdatesTest(unittest.TestCase):
 class ReadReactionsTest(unittest.TestCase):
     def test_r_reads_reactions(self) -> None:
         for count, calls in ((2, 1), (0, 0)):
-            ctrl = Controller.__new__(Controller)
-            ctrl.tg = tg = MagicMock()
-            ctrl.model = model = MagicMock()
+            tg, model = MagicMock(), MagicMock()
+            ctrl = make_controller(tg=tg, model=model)
             model.chats.chats = [chat(unread_reaction_count=count)]
             model.current_chat = 0
             with patch.object(Controller, "render"):
