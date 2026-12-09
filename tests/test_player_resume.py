@@ -123,13 +123,16 @@ class SavedMsgTest(unittest.TestCase):
         ctrl, m = controller([voice(3)])
         m.player.available.return_value = True
         ctrl.resume = dict(SAVED)
+        ctrl.loading_saved = False
         ctrl.render = MagicMock()
+        ctrl.render_player = MagicMock()
         error = MagicMock()
         ctrl.present_error = error
         model = MagicMock()
         model.set_current_chat_by_id.return_value = chat_loaded
         model.jump_to_msg.return_value = found
         model.msgs.msgs = {5: {3: voice(3)}}
+        model.current_chat_id = 5
         ctrl.model = model
         play = MagicMock()
         ctrl.play_msg = play
@@ -151,6 +154,15 @@ class SavedMsgTest(unittest.TestCase):
         play.assert_not_called()
         self.assertIsNotNone(ctrl.resume)
         error.assert_called_once_with("Can't load the saved msg")
+
+    def test_second_press_while_loading_is_ignored(self) -> None:
+        ctrl, _ = controller([voice(3)])
+        ctrl.resume = dict(SAVED)
+        ctrl.loading_saved = True
+        model = MagicMock()
+        ctrl.model = model
+        ctrl.go_to_saved(play=True)
+        model.set_current_chat_by_id.assert_not_called()
 
     def test_unloaded_chat_keeps_it(self) -> None:
         ctrl, error, _, play = self.go(False, False)

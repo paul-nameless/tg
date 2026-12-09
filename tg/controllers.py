@@ -161,6 +161,7 @@ class Controller:
         self.player = Player(on_change=self.on_player_change)
         self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
         self.resume: dict[str, Any] | None = load_resume(SPEED_FILE)
+        self.loading_saved = False
         atexit.register(self.remember)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
@@ -1078,25 +1079,33 @@ class Controller:
 
     def go_to_saved(self, play: bool = False) -> None:
         resume = self.resume
-        if not resume:
+        if not resume or self.loading_saved:
             return
         chat_id, msg_id = resume["chat_id"], resume["msg_id"]
         if not self.model.set_current_chat_by_id(chat_id):
             return self.present_error("The saved chat isn't loaded yet")
         self.render()
         self.present_info("Loading the saved msg…")
+        self.loading_saved = True
         Thread(
             target=self._open_saved, args=(chat_id, msg_id, play), daemon=True
         ).start()
 
     def _open_saved(self, chat_id: int, msg_id: int, play: bool) -> None:
-        loaded = self.model.jump_to_msg(chat_id, msg_id)
-        msg = self.model.msgs.msgs[chat_id].get(msg_id) if loaded else None
+        try:
+            loaded = self.model.jump_to_msg(chat_id, msg_id)
+            msg = self.model.msgs.msgs[chat_id].get(msg_id) if loaded else None
+        finally:
+            self.loading_saved = False
+        if chat_id != self.model.current_chat_id:
+            return None
         if not msg:
             return self.present_error("Can't load the saved msg")
+        self.status_until = 0
         self.render()
-        if play:
+        if play and self.resume:
             self.play_msg(MsgProxy(msg))
+        return self.render_player()
 
     def render_player(self) -> None:
         self.queue.put(self._draw_player)
