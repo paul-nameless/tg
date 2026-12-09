@@ -336,3 +336,35 @@ class StreamAndSpeedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JumpTest(unittest.TestCase):
+    def menu(self, key: str, duration: int = 100) -> tuple[MagicMock, MagicMock]:
+        ctrl = Controller.__new__(Controller)
+        player = MagicMock()
+        player.playing = True
+        player.duration = duration
+        player.position.return_value = 30.0
+        info = MagicMock()
+        ctrl.player = player
+        ctrl.present_info = info
+        ctrl.model = MagicMock()
+        ctrl.queue = MagicMock()
+        ctrl.view = MagicMock()
+        ctrl.view.get_key.return_value = key
+        ctrl.render_player = MagicMock()
+        ctrl.player_menu()
+        return player, info
+
+    def test_digit_jumps_to_its_tenth(self) -> None:
+        player, _ = self.menu("7")
+        player.seek.assert_called_once_with(40.0)
+
+    def test_zero_jumps_to_start(self) -> None:
+        player, _ = self.menu("0")
+        player.seek.assert_called_once_with(-30.0)
+
+    def test_unknown_length_does_not_jump(self) -> None:
+        player, info = self.menu("5", duration=0)
+        player.seek.assert_not_called()
+        info.assert_called_once()

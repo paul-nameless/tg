@@ -66,7 +66,10 @@ PLAYABLE = ("voice", "audio")
 STATUS_SECONDS = 3
 HISTORY_SIZE = 50
 EMOJI_KEYS = "esc:print-query,ctrl-c:print-query,enter:accept-or-print-query"
-PLAYER_MENU = "<Space> pause  n/p j/k next/prev  h/l seek  -/+ speed  g go to  s stop"
+PLAYER_MENU = (
+    "<Space> pause  n/p j/k next/prev  h/l seek  0-9 jump to 0-90%"
+    "  -/+ speed  g go to  s stop"
+)
 SPEED_STEP = 0.1
 SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
 STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
@@ -1060,9 +1063,16 @@ class Controller:
             "g": self.go_to_playing,
             "s": self.stop_player,
         }
+        for digit in "0123456789":
+            actions[digit] = partial(self.jump_to, int(digit) / 10)
         if action := actions.get(key):
             action()
         self.render_player()
+
+    def jump_to(self, share: float) -> None:
+        if self.player.duration <= 0:
+            return self.present_info("Unknown length, can't jump")
+        self.player.seek(self.player.duration * share - self.player.position())
 
     def show_key_hint(self, handlers: dict[str, HandlerType], prefix: str) -> None:
         hint = key_hint(handlers, prefix)

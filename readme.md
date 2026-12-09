@@ -192,7 +192,7 @@ MOUSE = True
 
 # play voice messages and audio files in the background with ffplay (part of
 # ffmpeg), starting while they download; PLAYER_KEY opens the player menu:
-# <Space> pause, n/p or j/k next/prev, h/l seek 10s, -/+ speed by 0.1,
+# <Space> pause, n/p or j/k next/prev, h/l seek 10s, 0-9 jump to 0-90%, -/+ speed by 0.1,
 # g go to the message, s stop. Voice speed is remembered, music plays at 1x.
 # False opens them via mailcap instead
 BACKGROUND_AUDIO = True
