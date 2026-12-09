@@ -1572,13 +1572,15 @@ def parse_content(msg: MsgProxy, users: UserModel) -> str:
         return text
     if msg.content_type == "emoji":
         return msg["content"]["emoji"]
-    line = media_line(msg)
-    return "".join(text for text, _ in line) + "".join(
-        f"\n{line}" for line in poll_lines(msg)
-    )
+    text = "".join(part for part, _ in media_line(msg, preview=True))
+    if caption := msg.caption:
+        text += f" · {reshape_rtl(caption.replace(chr(10), ' '))}"
+    return text + "".join(f"\n{line}" for line in poll_lines(msg))
 
 
-def media_line(msg: MsgProxy, play_state: str | None = None) -> Line:
+def media_line(
+    msg: MsgProxy, play_state: str | None = None, preview: bool = False
+) -> Line:
     kind = msg.content_type or ""
     glyph = config.MSG_KIND_GLYPHS.get(
         kind, icons.MSG_KIND_GLYPHS.get(kind, msg.sticker_emoji)
@@ -1602,9 +1604,14 @@ def media_line(msg: MsgProxy, play_state: str | None = None) -> Line:
         details = [msg["content"].get("product_info", {}).get("title")]
     elif kind == "dice":
         details = [str(msg["content"].get("value", ""))]
-    details.append(msg.human_size)
-    download = get_download(msg.local, msg.size)
-    details.append("↓" if download == "no" else None if download == "yes" else download)
+    if preview and msg.caption:
+        details = []
+    elif not preview:
+        details.append(msg.human_size)
+        download = get_download(msg.local, msg.size)
+        details.append(
+            "↓" if download == "no" else None if download == "yes" else download
+        )
     line.append((label, BOLD))
     if info := " ".join(" · ".join(part for part in details if part).split()):
         line.append((f" {info}", DIM))

@@ -169,6 +169,41 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertEqual(string_len_dwc(text(row[:3])), MSG_INDENT)
 
 
+class MediaPreviewTest(unittest.TestCase):
+    def media(self, caption: str) -> MsgProxy:
+        file = {
+            "id": 7,
+            "size": 120_000,
+            "local": {
+                "is_downloading_completed": False,
+                "is_downloading_active": False,
+                "downloaded_size": 0,
+            },
+        }
+        content = {
+            "@type": "messageVideo",
+            "video": {"video": file, "duration": 12, "file_name": "a.mp4"},
+            "caption": {"text": caption, "entities": []},
+        }
+        return message(content)
+
+    def test_caption_follows_the_type(self) -> None:
+        with patch.object(config, "MSG_KIND_GLYPHS", {"video": ""}):
+            preview = parse_content(self.media("Look\nat this"), users())
+        self.assertEqual(preview, "video · Look at this")
+
+    def test_no_caption_keeps_details_without_size(self) -> None:
+        with patch.object(config, "MSG_KIND_GLYPHS", {"video": ""}):
+            preview = parse_content(self.media(""), users())
+        self.assertEqual(preview, "video a.mp4 · 0:12")
+
+    def test_msgs_pane_keeps_size_and_download_mark(self) -> None:
+        with patch.object(config, "MSG_KIND_GLYPHS", {"video": ""}):
+            line = text(media_line(self.media("hi")))
+        self.assertIn("117.2KB", line)
+        self.assertIn("↓", line)
+
+
 class FlagGlyphTest(unittest.TestCase):
     def test_empty_glyph_hides_flag(self) -> None:
         with patch.object(config, "CHAT_FLAGS", {"pinned": "P", "muted": ""}):
