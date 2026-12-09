@@ -10,7 +10,7 @@ from datetime import datetime
 from functools import partial, wraps
 from queue import Empty, Queue
 from tempfile import NamedTemporaryFile
-from threading import Thread, Timer
+from threading import Event, Thread, Timer
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
 
@@ -1354,8 +1354,18 @@ class Controller:
     def view_contacts(self) -> None:
         self._get_user_ids()
 
+    @bind(chat_handler, ["i"])
+    def open_and_write(self) -> str | None:
+        """Open the chat and write a msg"""
+        return self.handle_msgs("i")
+
+    @bind(chat_handler, ["a"])
+    def open_and_append(self) -> str | None:
+        """Open the chat and type msgs one after another"""
+        return self.handle_msgs("a")
+
     @bind(chat_handler, ["l", "^J", "<Right>"])
-    def handle_msgs(self) -> str | None:
+    def handle_msgs(self, first: str = "") -> str | None:
         chats = self.model.chats.chats
         if self.model.current_chat < len(chats):
             chat = chats[self.model.current_chat]
@@ -1363,7 +1373,7 @@ class Controller:
                 self.tg.toggle_chat_is_marked_as_unread(chat["id"], False)
             if chat.get("unread_reaction_count"):
                 self.tg.read_all_chat_reactions(chat["id"])
-        rc = self.handle(msg_handler, self.msgs_chat_size())
+        rc = self.handle(msg_handler, self.msgs_chat_size(), first)
         if rc == "QUIT":
             return rc
         self.chat_size = 0.5
@@ -1457,9 +1467,19 @@ class Controller:
     def close(self) -> None:
         self.is_running = False
 
-    def handle(self, handlers: dict[str, HandlerType], size: float) -> str:
+    def handle(
+        self, handlers: dict[str, HandlerType], size: float, first: str = ""
+    ) -> str:
         self.chat_size = size
         self.resize()
+        if first in handlers:
+            drawn = Event()
+            self.queue.put(drawn.set)
+            drawn.wait(1)
+            try:
+                handlers[first](self, 1)
+            except Exception:
+                log.exception("Error happend in %s", first)
 
         while True:
             try:

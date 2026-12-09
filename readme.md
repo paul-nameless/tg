@@ -352,6 +352,7 @@ Press `?` in the chats or msgs pane to see all keys in fzf (Enter runs the picke
 - `J,K`: move 10 chats up/down
 - `g`: go to top chat
 - `l`: open msgs of the chat
+- `i`, `a`: open the chat and write a msg (`a` keeps typing msgs one after another)
 - `m`: mute/unmute current chat
 - `p`: pin/unpin current chat
 - `u`: mark read/unread
