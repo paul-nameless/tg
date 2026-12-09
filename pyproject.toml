@@ -55,5 +55,5 @@ possibly-unresolved-reference = "error"
 error-on-warning = true
 
 [tool.ruff.lint]
-extend-select = ["ANN"]
+extend-select = ["ANN", "I"]
 ignore = ["ANN401"]
