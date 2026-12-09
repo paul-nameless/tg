@@ -649,11 +649,3 @@ NAME_COLOR = 12
 def get_color_by_str(user: str) -> int:
     palette = config.USERS_COLORS or (NAME_COLOR,)
     return palette[int(hashlib.sha1(user.encode()).hexdigest(), 16) % len(palette)]
-
-
-def cleanup_cache() -> None:
-    if not config.KEEP_MEDIA:
-        return
-    files_path = os.path.join(config.FILES_DIR, "files")
-    cmd = f"find {files_path} -type f -mtime +{config.KEEP_MEDIA} -delete"
-    subprocess.Popen(cmd, shell=True)

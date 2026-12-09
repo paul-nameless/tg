@@ -273,7 +273,8 @@ def update_file(controller: Controller, update: dict[str, Any]) -> None:
     local = update["file"]["local"]
     chat_id, msg_id = controller.model.downloads.get(file_id, (None, None))
     if chat_id is None or msg_id is None:
-        log.debug("Untracked file_id=%s", file_id)
+        if not local.get("path") and not local.get("is_downloading_completed"):
+            forget_file(controller, file_id, local)
         return
     msg = controller.model.msgs.msgs.get(chat_id, {}).get(msg_id)
     if not msg:
@@ -380,3 +381,16 @@ def update_user_chat_action(controller: Controller, update: dict[str, Any]) -> N
     else:
         controller.model.users.actions[chat_id] = update
     controller.render_chat(chat_id)
+
+
+def forget_file(controller: Controller, file_id: int, local: dict[str, Any]) -> None:
+    for chat_id, msgs in controller.model.msgs.msgs.items():
+        stale = [
+            proxy
+            for proxy in map(MsgProxy, msgs.values())
+            if proxy.file_id == file_id and proxy.local.get("is_downloading_completed")
+        ]
+        for proxy in stale:
+            proxy.local = local
+        if stale:
+            controller.render_msgs_of(chat_id)

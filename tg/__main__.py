@@ -81,7 +81,6 @@ def run_tui() -> None:
 
     from tg import utils
 
-    utils.cleanup_cache()
     quiet_tdlib(config.TDLIB_PATH, config.TDLIB_VERBOSITY)
     tg = Tdlib(
         api_id=config.API_ID,

@@ -4,6 +4,9 @@ from unittest.mock import MagicMock, call, patch
 
 from tg import config, storage
 from tg.controllers import Controller, chat_handler, msg_handler
+from tg.msg import MsgProxy
+from tg.tdlib import Tdlib
+from tg.update_handlers import update_file
 
 
 def stats() -> dict[str, Any]:
@@ -79,7 +82,26 @@ class StorageUsageTest(unittest.TestCase):
         ctrl.storage_usage()
         patcher.stop()
         kwargs = tg.optimize_storage.call_args.kwargs
-        self.assertEqual(kwargs["file_types"], [])
+        self.assertEqual(
+            set(kwargs["file_types"]),
+            {t for _, _, types, _ in storage.usage(stats()) for t in types},
+        )
+
+    def test_unknown_pick_clears_nothing(self) -> None:
+        ctrl, tg, patcher = controller("y", "vid")
+        ctrl.storage_usage()
+        patcher.stop()
+        tg.optimize_storage.assert_not_called()
+
+    def test_slow_stats_show_an_error(self) -> None:
+        ctrl, tg, patcher = controller("y", "all")
+        tg.get_storage_statistics.return_value.wait.side_effect = TimeoutError
+        error = MagicMock()
+        ctrl.present_error = error
+        ctrl.storage_usage()
+        patcher.stop()
+        error.assert_called_once()
+        tg.optimize_storage.assert_not_called()
 
     def test_enter_keeps_cache(self) -> None:
         ctrl, tg, patcher = controller("", "Music\tMusic ...")
@@ -97,28 +119,88 @@ class StorageUsageTest(unittest.TestCase):
 
 
 class LimitCacheTest(unittest.TestCase):
-    def test_checks_at_most_once_an_hour(self) -> None:
+    def limit(self, size: Any, days: int | None, times: list[float]) -> MagicMock:
         ctrl = Controller.__new__(Controller)
         tg = MagicMock()
         ctrl.tg = tg
         ctrl.cache_checked = float("-inf")
-        with patch.object(config, "CACHE_SIZE", "2GB"):
-            with patch("tg.controllers.time.monotonic", return_value=10_000.0):
-                ctrl.limit_cache()
-                ctrl.limit_cache()
-            with patch("tg.controllers.time.monotonic", return_value=13_700.0):
-                ctrl.limit_cache()
-        self.assertEqual(tg.optimize_storage.call_args_list, [call(2 * 10**9)] * 2)
+        with (
+            patch.object(config, "CACHE_SIZE", size),
+            patch.object(config, "KEEP_MEDIA", days),
+        ):
+            for now in times:
+                with patch("tg.controllers.time.monotonic", return_value=now):
+                    ctrl.limit_cache()
+        return tg
 
-    def test_no_limit_or_bad_value_does_nothing(self) -> None:
-        ctrl = Controller.__new__(Controller)
-        tg = MagicMock()
-        ctrl.tg = tg
-        for value in (None, "lots"):
-            ctrl.cache_checked = float("-inf")
-            with patch.object(config, "CACHE_SIZE", value):
-                ctrl.limit_cache()
-        tg.optimize_storage.assert_not_called()
+    def test_checks_at_most_once_an_hour(self) -> None:
+        tg = self.limit("2GB", 7, [10_000.0, 10_001.0, 13_700.0])
+        week = 7 * 24 * 60 * 60
+        self.assertEqual(
+            tg.optimize_storage.call_args_list, [call(2 * 10**9, ttl=week)] * 2
+        )
+
+    def test_no_size_limit_keeps_size_unbounded(self) -> None:
+        tg = self.limit(None, 7, [0.0])
+        size = tg.optimize_storage.call_args.args[0]
+        self.assertGreater(size, 10**15)
+
+    def test_no_limits_or_bad_values_do_nothing(self) -> None:
+        for size in (None, "lots", "0GB", "-1GB", 5):
+            tg = self.limit(size, None, [0.0])
+            tg.optimize_storage.assert_not_called()
+
+
+class OptimizeStorageTest(unittest.TestCase):
+    def test_default_payload_never_uses_tdlib_defaults(self) -> None:
+        tdlib = Tdlib.__new__(Tdlib)
+        with patch.object(Tdlib, "_send_data") as send:
+            tdlib.optimize_storage(10**9)
+        data = send.call_args.args[0]
+        self.assertEqual(data["size"], 10**9)
+        self.assertEqual(data["ttl"], 2**31 - 1)
+        self.assertEqual(data["count"], 2**31 - 1)
+        self.assertEqual(data["immunity_delay"], 60 * 60)
+        self.assertEqual(data["file_types"], [])
+
+
+class ForgetFileTest(unittest.TestCase):
+    def test_deleted_file_is_no_longer_downloaded(self) -> None:
+        audio = {
+            "id": 7,
+            "content": {
+                "@type": "messageAudio",
+                "audio": {
+                    "audio": {
+                        "id": 70,
+                        "local": {"path": "/x.mp3", "is_downloading_completed": True},
+                    }
+                },
+            },
+        }
+        controller = MagicMock()
+        controller.model.downloads = {}
+        controller.model.msgs.msgs = {5: {7: audio}}
+        local = {"path": "", "is_downloading_completed": False}
+        update_file(controller, {"file": {"id": 70, "local": local}})
+        self.assertFalse(MsgProxy(audio).is_downloaded)
+        controller.render_msgs_of.assert_called_once_with(5)
+
+    def test_finished_download_checks_the_cache(self) -> None:
+        voice = {
+            "id": 7,
+            "content": {
+                "@type": "messageVoiceNote",
+                "voice_note": {"voice": {"id": 70, "local": {}}},
+            },
+        }
+        controller = MagicMock()
+        controller.pending_play = None
+        controller.model.downloads = {70: (5, 7)}
+        controller.model.msgs.msgs = {5: {7: voice}}
+        local = {"path": "/v.oga", "is_downloading_completed": True}
+        update_file(controller, {"file": {"id": 70, "local": local}})
+        controller.limit_cache.assert_called_once_with()
 
 
 if __name__ == "__main__":

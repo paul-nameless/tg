@@ -223,8 +223,7 @@ MY_COLOR = 10
 # "private"; types left out use the name colors above
 CHAT_TYPE_COLORS = {"group": 13, "channel": 11, "secret": 9, "bot": 14}
 
-# cleanup cache
-# Values: N days, None (never)
+# delete cached files not opened for N days; None keeps them
 KEEP_MEDIA = 7
 
 FILE_PICKER_CMD = "yazi --chooser-file={file_path}"
@@ -235,7 +234,7 @@ MAILCAP_FILE = os.path.expanduser("~/.config/mailcap")
 
 DOWNLOAD_DIR = os.path.expanduser("~/Downloads/")  # copy file to this dir
 
-# max cache size, checked after a download at most once an hour, oldest files go first; None keeps all. "storage usage" in the ; palette shows it
+# max cache size, checked after a download at most once an hour, least recently opened go first; None for no limit. "storage usage" in the ; palette shows it
 CACHE_SIZE = "5GB"
 
 # date shown between messages of different days, e.g. "%m/%d/%Y" or "%x" for your locale

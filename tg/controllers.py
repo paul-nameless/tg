@@ -72,6 +72,8 @@ SPEED_FILE = os.path.join(config.FILES_DIR, "player.json")
 STREAMABLE = ("audio/mpeg", "audio/mp3", "audio/ogg")
 STREAM_PREFIX = 32 * 1024
 CACHE_CHECK_SECONDS = 60 * 60
+MAX_INT32 = 2**31 - 1
+NO_SIZE_LIMIT = 2**53 - 1
 STORAGE_TIMEOUT = 30
 PALETTE_SKIP = (
     "chat_commands",
@@ -290,7 +292,10 @@ class Controller:
     def storage_usage(self) -> None:
         """Show what the cache holds by type, pick one to clear it"""
         result = self.tg.get_storage_statistics()
-        result.wait(timeout=STORAGE_TIMEOUT)
+        try:
+            result.wait(timeout=STORAGE_TIMEOUT)
+        except TimeoutError:
+            return self.present_error("Cache usage took too long")
         stats = result_update(result)
         if not stats:
             return self.present_error("Can't read cache usage")
@@ -309,29 +314,26 @@ class Controller:
             with suspend(self.view) as s:
                 s.call(f"{cmd} < {src.name} > {out.name}")
             picked = out.read().split("\t")[0].strip()
-        if not picked:
-            return None
-        label, types, size = "entire cache", [], total
+        label, types, size = "entire cache", [t for r in rows for t in r[2]], total
         for name, _, row_types, row_size in rows:
             if name == picked:
                 label, types, size = name, row_types, storage.size_label(row_size)
+        if picked != "all" and label == "entire cache" or not types:
+            return None
         resp = self.view.status.get_input(f"Clear {label} ({size})?[y/N]")
         if not resp or not is_yes(resp):
             return self.present_info("Cache kept")
         self.tg.optimize_storage(0, ttl=0, count=0, immunity_delay=0, file_types=types)
-        return self.present_info(f"Cleared {label}")
+        return self.present_info(f"Clearing {label}…")
 
     def limit_cache(self) -> None:
         now = time.monotonic()
-        if now - self.cache_checked < CACHE_CHECK_SECONDS or not config.CACHE_SIZE:
+        if now - self.cache_checked < CACHE_CHECK_SECONDS:
             return
         self.cache_checked = now
-        try:
-            limit = parse_size(config.CACHE_SIZE)
-        except (ValueError, KeyError, IndexError):
-            log.warning("CACHE_SIZE must be like 5GB, got %r", config.CACHE_SIZE)
-            return
-        self.tg.optimize_storage(limit)
+        size, ttl = cache_limits()
+        if size or ttl:
+            self.tg.optimize_storage(size or NO_SIZE_LIMIT, ttl=ttl or MAX_INT32)
 
     @bind(chat_handler, ["?"])
     def show_chat_help(self) -> str | None:
@@ -1892,6 +1894,21 @@ def emoji_name(emoji: str) -> str:
     return " ".join(
         name for name in names if name and not name.startswith(("variation", "zero"))
     )
+
+
+def cache_limits() -> tuple[int, int]:
+    size = 0
+    if config.CACHE_SIZE is not None:
+        try:
+            size = parse_size(str(config.CACHE_SIZE))
+        except (ValueError, KeyError, IndexError):
+            pass
+        if size <= 0:
+            log.warning("CACHE_SIZE must be like 5GB, got %r", config.CACHE_SIZE)
+            size = 0
+    days = config.KEEP_MEDIA
+    ttl = int(days * 24 * 60 * 60) if isinstance(days, (int, float)) and days > 0 else 0
+    return size, ttl
 
 
 def can_stream(msg: MsgProxy) -> bool:
