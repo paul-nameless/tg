@@ -76,6 +76,7 @@ class ResumeTest(unittest.TestCase):
 
     def test_finished_msg_is_forgotten(self) -> None:
         ctrl, _ = self.ctrl()
+        save_state(self.path, resume=SAVED)
         ctrl.play_neighbour = MagicMock()
         ctrl.auto_next((5, 3))
         self.assertIsNone(ctrl.resume)
@@ -100,6 +101,53 @@ class ResumeTest(unittest.TestCase):
             ctrl.player_menu()
             self.assertEqual(ctrl.play_msg.called, played)
             self.assertEqual(ctrl.resume is not None, kept)
+
+
+class SavedMsgTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        patcher = patch(
+            "tg.controllers.SPEED_FILE", os.path.join(self.dir.name, "player.json")
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.dir.cleanup)
+
+    def go(
+        self, chat_loaded: bool, found: bool
+    ) -> tuple[Controller, MagicMock, MagicMock, MagicMock]:
+        ctrl, _ = controller([voice(3)])
+        ctrl.resume = dict(SAVED)
+        ctrl.render = MagicMock()
+        error = MagicMock()
+        ctrl.present_error = error
+        model = MagicMock()
+        model.set_current_chat_by_id.return_value = chat_loaded
+        model.jump_to_msg.return_value = found
+        model.msgs.msgs = {5: {3: voice(3)}}
+        ctrl.model = model
+        play = MagicMock()
+        ctrl.play_msg = play
+        ctrl.play_saved()
+        return ctrl, error, model, play
+
+    def test_plays_the_loaded_msg(self) -> None:
+        _, error, model, play = self.go(True, True)
+        model.jump_to_msg.assert_called_once_with(5, 3)
+        self.assertEqual(play.call_args.args[0].msg_id, 3)
+        error.assert_not_called()
+
+    def test_gone_msg_is_forgotten(self) -> None:
+        ctrl, error, _, play = self.go(True, False)
+        play.assert_not_called()
+        self.assertIsNone(ctrl.resume)
+        error.assert_called_once_with("The saved msg is gone")
+
+    def test_unloaded_chat_keeps_it(self) -> None:
+        ctrl, error, _, play = self.go(False, False)
+        play.assert_not_called()
+        self.assertIsNotNone(ctrl.resume)
+        error.assert_called_once()
 
 
 if __name__ == "__main__":

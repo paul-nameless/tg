@@ -235,4 +235,6 @@ def load_resume(path: str) -> dict[str, Any] | None:
         return None
     if not all(isinstance(resume.get(k), t) for k, t in keys.items()):
         return None
+    if not 0 <= resume["position"] < float("inf"):
+        return None
     return resume

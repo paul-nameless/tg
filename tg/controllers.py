@@ -1,3 +1,4 @@
+import atexit
 import json
 import logging
 import os
@@ -160,6 +161,7 @@ class Controller:
         self.player = Player(on_change=self.on_player_change)
         self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
         self.resume: dict[str, Any] | None = load_resume(SPEED_FILE)
+        atexit.register(self.remember)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
         self.stream = Stream(tg)
@@ -973,9 +975,9 @@ class Controller:
                 return current.local_path or ""
             return self.stream.url(file_id)
 
-        start = 0.0
-        if self.resume and (self.resume["chat_id"], self.resume["msg_id"]) == key:
-            start = float(self.resume["position"])
+        start, resume = 0.0, self.resume
+        if resume and (resume["chat_id"], resume["msg_id"]) == key:
+            start = float(resume["position"])
             if msg.duration_seconds and start > msg.duration_seconds - END_MARGIN:
                 start = 0.0
         log.info("Playing %s, streaming: %s", title, not msg.is_downloaded)
@@ -988,7 +990,8 @@ class Controller:
         self.player.stalled = True
 
     def auto_next(self, finished: tuple[int, int]) -> None:
-        if self.resume and (self.resume["chat_id"], self.resume["msg_id"]) == finished:
+        resume = self.resume
+        if resume and (resume["chat_id"], resume["msg_id"]) == finished:
             self.forget_resume()
         if self.player.key == finished and not self.player.playing:
             self.play_neighbour(1, quiet=True)
@@ -1059,29 +1062,33 @@ class Controller:
         save_state(SPEED_FILE, resume=None)
 
     def resume_status(self) -> str:
-        if not self.resume or self.player.key:
+        resume = self.resume
+        if not resume or self.player.key:
             return ""
-        position = humanize_duration(int(self.resume["position"]))
-        duration = self.resume.get("duration") or 0
-        total = humanize_duration(duration) if duration else "?"
-        return f"⏸ {position} / {total} · {self.resume.get('title', '')}"
+        position = humanize_duration(int(resume["position"]))
+        duration = resume.get("duration")
+        total = humanize_duration(duration) if isinstance(duration, int) else "?"
+        return f"⏸ {position} / {total} · {resume.get('title', '')}"
 
     def play_saved(self) -> None:
-        if not self.resume:
-            return
-        chat_id, msg_id = self.resume["chat_id"], self.resume["msg_id"]
-        msg = self.model.msgs.get_message(chat_id, msg_id)
-        if not msg:
-            return self.present_error("Can't find the saved msg")
-        self.play_msg(MsgProxy(msg))
+        if msg := self.go_to_saved():
+            self.play_msg(MsgProxy(msg))
 
-    def go_to_saved(self) -> None:
-        if not self.resume:
-            return
-        chat_id, msg_id = self.resume["chat_id"], self.resume["msg_id"]
-        if self.model.set_current_chat_by_id(chat_id):
-            self.model.msgs.jump_to_msg_by_id(chat_id, msg_id)
-            self.render()
+    def go_to_saved(self) -> dict[str, Any] | None:
+        resume = self.resume
+        if not resume:
+            return None
+        chat_id, msg_id = resume["chat_id"], resume["msg_id"]
+        if not self.model.set_current_chat_by_id(chat_id):
+            self.present_error("The saved chat isn't loaded yet")
+            return None
+        found = self.model.jump_to_msg(chat_id, msg_id)
+        self.render()
+        msg = self.model.msgs.msgs[chat_id].get(msg_id) if found else None
+        if not msg:
+            self.forget_resume()
+            self.present_error("The saved msg is gone")
+        return msg
 
     def render_player(self) -> None:
         self.queue.put(self._draw_player)
@@ -1099,15 +1106,17 @@ class Controller:
         """Player: pause, next/prev, seek, speed, stop"""
         if not self.player.playing and not self.resume:
             return self.present_info("Nothing is playing")
-        menu = PLAYER_MENU if self.player.playing else RESUME_MENU
+        playing = self.player.playing
         self.menu_open = True
-        self.queue.put(partial(self.view.status.draw, menu))
+        self.queue.put(
+            partial(self.view.status.draw, PLAYER_MENU if playing else RESUME_MENU)
+        )
         try:
             key = self.view.get_key()
         finally:
             self.menu_open = False
-        if not self.player.playing:
-            saved: dict[str, Callable[[], None]] = {
+        if not playing:
+            saved: dict[str, Callable[[], Any]] = {
                 " ": self.play_saved,
                 "g": self.go_to_saved,
                 "s": self.forget_resume,
@@ -1597,7 +1606,6 @@ class Controller:
         self.render_player()
         try:
             self.handle(chat_handler, 0.5)
-            self.remember()
             self.queue.put(self.close)
         except Exception:
             log.exception("Error happened in main loop")
@@ -1659,6 +1667,7 @@ class Controller:
         self.view.msgs.resize(rows, cols, msg_width)
         self.view.status.resize(rows, cols)
         self._render()
+        self._draw_player()
 
     def recheck_background(self) -> None:
         """Re-read the background once the terminal has applied the new theme"""
@@ -1710,6 +1719,10 @@ class Controller:
     def _update_status(self, level: str, msg: str) -> None:
         self.status_until = time.monotonic() + STATUS_SECONDS
         self.view.status.draw(f"{level}: {msg}" if level else msg)
+        if self.resume and not self.player.key:
+            timer = Timer(STATUS_SECONDS + 0.1, self.render_player)
+            timer.daemon = True
+            timer.start()
 
     def render(self) -> None:
         self.queue.put(self._render)
