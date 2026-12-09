@@ -1,6 +1,6 @@
 import unittest
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from tg import config, storage
 from tg.controllers import Controller, chat_handler, msg_handler
@@ -97,29 +97,28 @@ class StorageUsageTest(unittest.TestCase):
 
 
 class LimitCacheTest(unittest.TestCase):
-    def test_limit_runs_with_bytes(self) -> None:
+    def test_checks_at_most_once_an_hour(self) -> None:
         ctrl = Controller.__new__(Controller)
-        ctrl.tg = MagicMock()
-        ctrl.is_running = True
-
-        def stop(_: float) -> None:
-            ctrl.is_running = False
-
-        with (
-            patch.object(config, "CACHE_SIZE", "2GB"),
-            patch("tg.controllers.time.sleep", side_effect=stop),
-        ):
-            ctrl._limit_cache()
-        ctrl.tg.optimize_storage.assert_called_once_with(2 * 10**9)
+        tg = MagicMock()
+        ctrl.tg = tg
+        ctrl.cache_checked = float("-inf")
+        with patch.object(config, "CACHE_SIZE", "2GB"):
+            with patch("tg.controllers.time.monotonic", return_value=10_000.0):
+                ctrl.limit_cache()
+                ctrl.limit_cache()
+            with patch("tg.controllers.time.monotonic", return_value=13_700.0):
+                ctrl.limit_cache()
+        self.assertEqual(tg.optimize_storage.call_args_list, [call(2 * 10**9)] * 2)
 
     def test_no_limit_or_bad_value_does_nothing(self) -> None:
         ctrl = Controller.__new__(Controller)
-        ctrl.tg = MagicMock()
-        ctrl.is_running = True
+        tg = MagicMock()
+        ctrl.tg = tg
         for value in (None, "lots"):
+            ctrl.cache_checked = float("-inf")
             with patch.object(config, "CACHE_SIZE", value):
-                ctrl._limit_cache()
-        ctrl.tg.optimize_storage.assert_not_called()
+                ctrl.limit_cache()
+        tg.optimize_storage.assert_not_called()
 
 
 if __name__ == "__main__":

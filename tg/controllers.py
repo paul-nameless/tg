@@ -151,6 +151,7 @@ class Controller:
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
         self.playing_kind: str | None = None
         self.status_until = 0.0
+        self.cache_checked = float("-inf")
         self.menu_open = False
         self.ticker: Thread | None = None
         self.hooks = Hooks(model, self.download, self.render_msgs)
@@ -320,15 +321,17 @@ class Controller:
         self.tg.optimize_storage(0, ttl=0, count=0, immunity_delay=0, file_types=types)
         return self.present_info(f"Cleared {label}")
 
-    def _limit_cache(self) -> None:
+    def limit_cache(self) -> None:
+        now = time.monotonic()
+        if now - self.cache_checked < CACHE_CHECK_SECONDS or not config.CACHE_SIZE:
+            return
+        self.cache_checked = now
         try:
-            limit = parse_size(config.CACHE_SIZE) if config.CACHE_SIZE else 0
+            limit = parse_size(config.CACHE_SIZE)
         except (ValueError, KeyError, IndexError):
             log.warning("CACHE_SIZE must be like 5GB, got %r", config.CACHE_SIZE)
             return
-        while limit and self.is_running:
-            self.tg.optimize_storage(limit)
-            time.sleep(CACHE_CHECK_SECONDS)
+        self.tg.optimize_storage(limit)
 
     @bind(chat_handler, ["?"])
     def show_chat_help(self) -> str | None:
@@ -1510,7 +1513,6 @@ class Controller:
         self.render()
 
     def run(self) -> None:
-        Thread(target=self._limit_cache, daemon=True).start()
         try:
             self.handle(chat_handler, 0.5)
             self.queue.put(self.close)

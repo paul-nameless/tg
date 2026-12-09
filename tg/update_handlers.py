@@ -287,6 +287,7 @@ def update_file(controller: Controller, update: dict[str, Any]) -> None:
         controller.play_msg(proxy, request=False)
     if proxy.is_downloaded:
         controller.model.downloads.pop(file_id)
+        controller.limit_cache()
 
 
 @update_handler("updateMessageContentOpened")
