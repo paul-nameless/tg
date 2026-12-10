@@ -107,18 +107,18 @@ class StreamTest(unittest.TestCase):
         url = self.stream.url(7)
 
         def download() -> None:
-            time.sleep(0.2)
+            time.sleep(0.1)
             self.stream.update(file_state(self.path, 0, 2048))
-            time.sleep(0.2)
+            time.sleep(0.1)
             self.stream.update(file_state(self.path, 4096, 2048))
-            time.sleep(0.2)
+            time.sleep(0.1)
             self.stream.update(file_state(self.path, 4096, SIZE - 4096))
 
         threading.Thread(target=download, daemon=True).start()
         started = time.monotonic()
         status, _, body = self.get(url, 4096)
         self.assertEqual((status, body), (206, DATA[4096:]))
-        self.assertGreater(time.monotonic() - started, 0.55)
+        self.assertGreater(time.monotonic() - started, 0.25)
 
     def test_switching_files_cancels_the_old_download(self) -> None:
         self.stream.url(7)
