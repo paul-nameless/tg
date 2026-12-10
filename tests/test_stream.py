@@ -58,6 +58,9 @@ class StreamTest(unittest.TestCase):
         os.write(fd, DATA)
         os.close(fd)
         self.addCleanup(os.remove, self.path)
+        retry = patch.object(stream_module, "RETRY_SECONDS", 0.05)
+        retry.start()
+        self.addCleanup(retry.stop)
         self.tg = MagicMock()
         self.state = file_state(self.path, done=True)
         self.tg.download_file.side_effect = lambda **kw: result(self.state)
@@ -138,7 +141,7 @@ class StreamTest(unittest.TestCase):
     def test_stalled_download_closes_the_stream(self) -> None:
         self.state = file_state(self.path, 0, 1000)
         url = self.stream.url(7)
-        with patch.object(stream_module, "STALL_SECONDS", 0.5):
+        with patch.object(stream_module, "STALL_SECONDS", 0.2):
             status, body = self.get_partial(url)
         self.assertEqual((status, body), (206, DATA[:1000]))
         self.on_error.assert_called_once()
