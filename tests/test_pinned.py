@@ -176,18 +176,27 @@ class PinMsgTest(unittest.TestCase):
         self.thread = thread.start()
         self.addCleanup(thread.stop)
 
-    def run_pin(self, msg: dict[str, Any]) -> None:
+    def run_pin(self, msg: dict[str, Any], for_me: bool = False) -> None:
         self.model.current_msg = msg
-        self.ctrl.pin_msg()
+        if for_me:
+            self.ctrl.pin_msg_for_me()
+        else:
+            self.ctrl.pin_msg()
         kwargs = self.thread.call_args.kwargs
         kwargs["target"](*kwargs["args"])
 
     def test_pins_an_unpinned_msg(self) -> None:
         self.tg.pin_chat_message.return_value.error = False
         self.run_pin({"id": 5, "is_pinned": False})
-        self.tg.pin_chat_message.assert_called_once_with(7, 5)
+        self.tg.pin_chat_message.assert_called_once_with(7, 5, False)
         self.tg.unpin_chat_message.assert_not_called()
         self.info.assert_called_once_with("Pinned msg")
+
+    def test_pins_only_for_me(self) -> None:
+        self.tg.pin_chat_message.return_value.error = False
+        self.run_pin({"id": 5}, for_me=True)
+        self.tg.pin_chat_message.assert_called_once_with(7, 5, True)
+        self.info.assert_called_once_with("Pinned msg for you")
 
     def test_unpins_a_pinned_msg(self) -> None:
         self.tg.unpin_chat_message.return_value.error = False

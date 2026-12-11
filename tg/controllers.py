@@ -465,22 +465,34 @@ class Controller:
 
     @command(unbound_msg_commands)
     def pin_msg(self) -> None:
-        """Pin the msg, or unpin it when it's pinned"""
+        """Pin the msg for everyone in the chat, or unpin it when it's pinned"""
+        self._toggle_pin_msg(only_for_self=False)
+
+    @command(unbound_msg_commands)
+    def pin_msg_for_me(self) -> None:
+        """Pin the msg only for you (private chats), or unpin it when it's pinned"""
+        self._toggle_pin_msg(only_for_self=True)
+
+    def _toggle_pin_msg(self, only_for_self: bool) -> None:
         chat_id = self.model.chats.id_by_index(self.model.current_chat)
         msg = self.model.current_msg
         if not chat_id or not msg:
             return
         unpin = bool(msg.get("is_pinned"))
         Thread(
-            target=self._pin_msg, args=(chat_id, msg["id"], unpin), daemon=True
+            target=self._pin_msg,
+            args=(chat_id, msg["id"], unpin, only_for_self),
+            daemon=True,
         ).start()
 
-    def _pin_msg(self, chat_id: int, msg_id: int, unpin: bool) -> None:
+    def _pin_msg(
+        self, chat_id: int, msg_id: int, unpin: bool, only_for_self: bool
+    ) -> None:
         action = "unpin" if unpin else "pin"
         if unpin:
             result = self.tg.unpin_chat_message(chat_id, msg_id)
         else:
-            result = self.tg.pin_chat_message(chat_id, msg_id)
+            result = self.tg.pin_chat_message(chat_id, msg_id, only_for_self)
         try:
             result.wait(timeout=PIN_TIMEOUT)
         except TimeoutError:
@@ -488,7 +500,9 @@ class Controller:
         if result.error:
             error = (result.error_info or {}).get("message", "")
             return self.present_error(f"Can't {action} msg: {error}")
-        self.present_info("Unpinned msg" if unpin else "Pinned msg")
+        if unpin:
+            return self.present_info("Unpinned msg")
+        self.present_info("Pinned msg for you" if only_for_self else "Pinned msg")
 
     @command(unbound_msg_commands)
     def toggle_msg_scroll(self) -> None:

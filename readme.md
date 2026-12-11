@@ -392,7 +392,7 @@ Press `?` in the chats or msgs pane to see all keys in fzf (Enter runs the picke
 - `F`: forward selected msgs (or the current one) to a chat picked in `fzf`
 - `P`: jump to the pinned msg (shown under the chat title), pick one in `fzf` when there are several
 - `p`: jump to the newest pinned msg, then to older ones on each press
-- `pin msg` in `;`: pin the msg without notifying anyone, or unpin it when it's pinned
+- `pin msg` in `;`: pin the msg for everyone without notifying them, `pin msg for me` pins it only for you (private chats only); both unpin a pinned msg
 - `dd`: delete msg for everybody (multiple messages will be deleted if selected)
 - `i`: type and send one message
 - `a`: type messages one after another (input stays open after each send, Esc or empty Enter to stop)
