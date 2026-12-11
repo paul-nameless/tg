@@ -87,6 +87,7 @@ CACHE_CHECK_SECONDS = 60 * 60
 MAX_SIZE = 2**53 - 1
 STORAGE_TIMEOUT = 30
 UNREAD_DELAY = 0.2
+PIN_TIMEOUT = 30
 PALETTE_SKIP = (
     "chat_commands",
     "msg_commands",
@@ -461,6 +462,33 @@ class Controller:
             target=self._jump_to_pin, args=(chat_id, ids[index], label), daemon=True
         ).start()
         return None
+
+    @command(unbound_msg_commands)
+    def pin_msg(self) -> None:
+        """Pin the msg, or unpin it when it's pinned"""
+        chat_id = self.model.chats.id_by_index(self.model.current_chat)
+        msg = self.model.current_msg
+        if not chat_id or not msg:
+            return
+        unpin = bool(msg.get("is_pinned"))
+        Thread(
+            target=self._pin_msg, args=(chat_id, msg["id"], unpin), daemon=True
+        ).start()
+
+    def _pin_msg(self, chat_id: int, msg_id: int, unpin: bool) -> None:
+        action = "unpin" if unpin else "pin"
+        if unpin:
+            result = self.tg.unpin_chat_message(chat_id, msg_id)
+        else:
+            result = self.tg.pin_chat_message(chat_id, msg_id)
+        try:
+            result.wait(timeout=PIN_TIMEOUT)
+        except TimeoutError:
+            return self.present_error(f"Can't {action} msg: no answer")
+        if result.error:
+            error = (result.error_info or {}).get("message", "")
+            return self.present_error(f"Can't {action} msg: {error}")
+        self.present_info("Unpinned msg" if unpin else "Pinned msg")
 
     @command(unbound_msg_commands)
     def toggle_msg_scroll(self) -> None:

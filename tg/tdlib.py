@@ -477,6 +477,22 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def pin_chat_message(self, chat_id: int, message_id: int) -> AsyncResult:
+        return self._send_data(
+            {
+                "@type": "pinChatMessage",
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "disable_notification": True,
+                "only_for_self": False,
+            }
+        )
+
+    def unpin_chat_message(self, chat_id: int, message_id: int) -> AsyncResult:
+        return self._send_data(
+            {"@type": "unpinChatMessage", "chat_id": chat_id, "message_id": message_id}
+        )
+
     def get_chat_pinned_message(self, chat_id: int) -> AsyncResult:
         return self._send_data({"@type": "getChatPinnedMessage", "chat_id": chat_id})
 

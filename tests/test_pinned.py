@@ -160,3 +160,49 @@ class MsgKeysTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PinMsgTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.model = mock.Mock()
+        self.model.chats.id_by_index.return_value = 7
+        self.tg = mock.Mock()
+        self.ctrl = make_controller(model=self.model, tg=self.tg)
+        self.info = mock.Mock()
+        self.error = mock.Mock()
+        self.ctrl.present_info = self.info
+        self.ctrl.present_error = self.error
+        thread = mock.patch.object(controllers, "Thread")
+        self.thread = thread.start()
+        self.addCleanup(thread.stop)
+
+    def run_pin(self, msg: dict[str, Any]) -> None:
+        self.model.current_msg = msg
+        self.ctrl.pin_msg()
+        kwargs = self.thread.call_args.kwargs
+        kwargs["target"](*kwargs["args"])
+
+    def test_pins_an_unpinned_msg(self) -> None:
+        self.tg.pin_chat_message.return_value.error = False
+        self.run_pin({"id": 5, "is_pinned": False})
+        self.tg.pin_chat_message.assert_called_once_with(7, 5)
+        self.tg.unpin_chat_message.assert_not_called()
+        self.info.assert_called_once_with("Pinned msg")
+
+    def test_unpins_a_pinned_msg(self) -> None:
+        self.tg.unpin_chat_message.return_value.error = False
+        self.run_pin({"id": 5, "is_pinned": True})
+        self.tg.unpin_chat_message.assert_called_once_with(7, 5)
+        self.info.assert_called_once_with("Unpinned msg")
+
+    def test_shows_the_tdlib_error(self) -> None:
+        result = self.tg.pin_chat_message.return_value
+        result.error = True
+        result.error_info = {"message": "Not enough rights"}
+        self.run_pin({"id": 5})
+        self.error.assert_called_once_with("Can't pin msg: Not enough rights")
+
+    def test_timeout_shows_an_error(self) -> None:
+        self.tg.pin_chat_message.return_value.wait.side_effect = TimeoutError
+        self.run_pin({"id": 5})
+        self.error.assert_called_once_with("Can't pin msg: no answer")
