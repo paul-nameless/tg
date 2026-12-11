@@ -470,7 +470,7 @@ class Controller:
 
     @command(unbound_msg_commands)
     def pin_msg_for_me(self) -> None:
-        """Pin the msg only for you (private chats), or unpin it when it's pinned"""
+        """Pin the msg only for you (private chats only)"""
         self._toggle_pin_msg(only_for_self=True)
 
     def _toggle_pin_msg(self, only_for_self: bool) -> None:
@@ -479,6 +479,8 @@ class Controller:
         if not chat_id or not msg:
             return
         unpin = bool(msg.get("is_pinned"))
+        if unpin and only_for_self:
+            return self.present_info("Already pinned, unpin it with pin msg")
         Thread(
             target=self._pin_msg,
             args=(chat_id, msg["id"], unpin, only_for_self),

@@ -158,10 +158,6 @@ class MsgKeysTest(unittest.TestCase):
         controllers.bind_msg_keys({1: "forward_msgs"})  # ty: ignore[invalid-argument-type]
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PinMsgTest(unittest.TestCase):
     def setUp(self) -> None:
         self.model = mock.Mock()
@@ -198,6 +194,12 @@ class PinMsgTest(unittest.TestCase):
         self.tg.pin_chat_message.assert_called_once_with(7, 5, True)
         self.info.assert_called_once_with("Pinned msg for you")
 
+    def test_for_me_never_unpins(self) -> None:
+        self.model.current_msg = {"id": 5, "is_pinned": True}
+        self.ctrl.pin_msg_for_me()
+        self.thread.assert_not_called()
+        self.info.assert_called_once_with("Already pinned, unpin it with pin msg")
+
     def test_unpins_a_pinned_msg(self) -> None:
         self.tg.unpin_chat_message.return_value.error = False
         self.run_pin({"id": 5, "is_pinned": True})
@@ -215,3 +217,7 @@ class PinMsgTest(unittest.TestCase):
         self.tg.pin_chat_message.return_value.wait.side_effect = TimeoutError
         self.run_pin({"id": 5})
         self.error.assert_called_once_with("Can't pin msg: no answer")
+
+
+if __name__ == "__main__":
+    unittest.main()
