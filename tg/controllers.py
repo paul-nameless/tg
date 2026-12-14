@@ -9,7 +9,7 @@ import unicodedata
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial, wraps
-from queue import Empty, Queue
+from queue import Empty, SimpleQueue
 from tempfile import NamedTemporaryFile
 from threading import Event, Thread, Timer
 from types import FunctionType
@@ -151,7 +151,8 @@ class Controller:
     def __init__(self, model: Model, view: View, tg: Tdlib) -> None:
         self.model = model
         self.view = view
-        self.queue: Queue = Queue()
+        # signal handlers call put, with Queue that can deadlock on its lock
+        self.queue: SimpleQueue = SimpleQueue()
         self.is_running = True
         self.tg = tg
         self.chat_size = 0.5
@@ -1660,8 +1661,11 @@ class Controller:
                 log.exception("Error happend in key handle loop")
 
     def resize_handler(self, signum: int, frame: Any) -> None:
+        self.queue.put(self._resize_terminal)
+
+    def _resize_terminal(self) -> None:
         self.view.resize_handler()
-        self.resize()
+        self._resize()
 
     def resize(self) -> None:
         self.queue.put(self._resize)
