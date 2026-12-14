@@ -1664,7 +1664,8 @@ class Controller:
         self.queue.put(self._resize_terminal)
 
     def _resize_terminal(self) -> None:
-        self.view.resize_handler()
+        with self.view.screen_lock:
+            self.view.resize_handler()
         self._resize()
 
     def resize(self) -> None:

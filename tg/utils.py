@@ -571,15 +571,16 @@ class suspend:
     def __enter__(self) -> "suspend":  # noqa: PYI034
         for view in (self.view.chats, self.view.msgs, self.view.status):
             view._refresh = view.win.noutrefresh
-        self.view.resize_handler = self.view.resize_stub
-        curses.echo()
-        curses.nocbreak()
-        self.view.stdscr.keypad(False)
-        curses.curs_set(1)
-        theme_reports(False)
-        if mouse(False):
-            curses.flushinp()
-        curses.endwin()
+        with self.view.screen_lock:
+            self.view.resize_handler = self.view.resize_stub
+            curses.echo()
+            curses.nocbreak()
+            self.view.stdscr.keypad(False)
+            curses.curs_set(1)
+            theme_reports(False)
+            if mouse(False):
+                curses.flushinp()
+            curses.endwin()
         return self
 
     def __exit__(
@@ -590,12 +591,13 @@ class suspend:
     ) -> None:
         for view in (self.view.chats, self.view.msgs, self.view.status):
             view._refresh = view.win.refresh
-        self.view.resize_handler = self.view.resize
-        curses.noecho()
-        curses.cbreak()
-        self.view.stdscr.keypad(True)
-        curses.curs_set(0)
-        curses.doupdate()
+        with self.view.screen_lock:
+            self.view.resize_handler = self.view.resize
+            curses.noecho()
+            curses.cbreak()
+            self.view.stdscr.keypad(True)
+            curses.curs_set(0)
+            curses.doupdate()
         self.view.draw_stamps()
         mouse(True)
         theme_reports(True)

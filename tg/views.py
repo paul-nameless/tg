@@ -9,6 +9,7 @@ from _curses import window
 from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from itertools import groupby
+from threading import Lock
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -312,6 +313,8 @@ class View:
         self.status = status_view
         self.max_read = 2048
         self.resize_handler = self.resize
+        # endwin fails if the draw loop and the key thread call it at once
+        self.screen_lock = Lock()
         self.title = ""
         self.title_cmd = title_cmd
 
