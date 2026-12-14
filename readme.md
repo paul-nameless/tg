@@ -348,7 +348,7 @@ vi like keybindings are used in the project. Can be used commands like `4j` - 4 
 
 For navigation arrow keys also can be used.
 
-Press `?` in the chats or msgs pane to see all keys in fzf (Enter runs the picked one), or `;` to pick a command in fzf and run it (`PALETTE_KEY` in the config). To add key aliases, set `KEY_ALIASES` in the configuration.
+Press `?` or `;` in the chats or msgs pane to list every command with its key in fzf; Enter runs the picked one (`PALETTE_KEY` in the config changes `;`). To add key aliases, set `KEY_ALIASES` in the configuration.
 
 ### Chats:
 
@@ -367,8 +367,7 @@ Press `?` in the chats or msgs pane to see all keys in fzf (Enter runs the picke
 - `Cs`: create new secret chat
 - `/`: search in chats
 - `f`: find a loaded chat by name in `fzf` and go to it (also works in msgs)
-- `?`: show all keys in `fzf`
-- `;`: pick a command in fzf and run it
+- `?`, `;`: list every command and its key in `fzf`, Enter runs it
 
 ## Msgs:
 
@@ -412,8 +411,7 @@ Press `?` in the chats or msgs pane to see all keys in fzf (Enter runs the picke
 - `[`: prev chat
 - `u`: show user info (username, bio, phone, etc.)
 - `c`: show chat info (e.g. secret chat encryption key, chat id, state, etc.)
-- `?`: show all keys in `fzf`
-- `;`: pick a command in fzf and run it
+- `?`, `;`: list every command and its key in `fzf`, Enter runs it
 - `!`: open msg with custom cmd
 
 ## Publish

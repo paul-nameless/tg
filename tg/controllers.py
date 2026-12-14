@@ -91,8 +91,6 @@ PIN_TIMEOUT = 30
 PALETTE_SKIP = (
     "chat_commands",
     "msg_commands",
-    "show_chat_help",
-    "show_msg_help",
     "click",
 )
 HELP_KEY_NAMES = {" ": "<Space>", "^@": "<C-Space>", "^J": "<Enter>", "^[": "<Esc>"}
@@ -355,14 +353,6 @@ class Controller:
         self.cache_checked = now
         if size := cache_limit():
             self.tg.optimize_storage(size)
-
-    @bind(chat_handler, ["?"])
-    def show_chat_help(self) -> str | None:
-        return self.run_command(chat_handler, "keys")
-
-    @bind(msg_handler, ["?"])
-    def show_msg_help(self) -> str | None:
-        return self.run_command(msg_handler, "keys")
 
     @bind(chat_handler, ["q"])
     @bind(msg_handler, ["q"])
@@ -2030,6 +2020,8 @@ def free_key(name: str, default: str) -> str | None:
     return None
 
 
+bind(chat_handler, ["?"])(Controller.chat_commands)
+bind(msg_handler, ["?"])(Controller.msg_commands)
 PLAYER_KEY = free_key("PLAYER_KEY", ".")
 if PLAYER_KEY:
     bind(chat_handler, [PLAYER_KEY])(Controller.player_menu)
