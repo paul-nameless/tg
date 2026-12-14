@@ -4,7 +4,7 @@ import shutil
 import sys
 import time
 from collections import defaultdict, namedtuple
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from threading import RLock, Thread, Timer
 from typing import Any, ClassVar
 
@@ -36,7 +36,14 @@ KEEP_OLDER = 50
 KEEP_MAX = 1000
 WINDOW = 50
 PINS_TIMEOUT = 5
+UNREAD_TIMEOUT = 5
+UNREAD_PAGES = 5
 PINS_PAGES = 5
+
+
+def first_unread(msgs: Iterable[dict[str, Any]], mark: int) -> int | None:
+    unread = (m["id"] for m in msgs if m["id"] > mark and not m.get("is_outgoing"))
+    return min(unread, default=None)
 
 
 class Model:
@@ -119,21 +126,65 @@ class Model:
     def jump_to_msg(self, chat_id: int, msg_id: int) -> bool:
         if self.msgs.jump_to_msg_by_id(chat_id, msg_id):
             return True
-        if self.is_playing(chat_id):
+        msgs = self._load_window(chat_id, msg_id)
+        if not msgs or not any(msg["id"] == msg_id for msg in msgs):
             return False
+        return self._show_window(chat_id, msgs, msg_id)
+
+    def jump_to_unread(self, chat: dict[str, Any]) -> bool:
+        chat_id, mark = chat["id"], chat["last_read_inbox_message_id"]
+        with self.msgs.lock:
+            ids = self.msgs.msg_ids[chat_id]
+            loaded = self.msgs.msgs[chat_id].values()
+            if ids and ids[-1] <= mark and (first := first_unread(loaded, mark)):
+                return self.msgs.jump_to_msg_by_id(chat_id, first)
+        msgs = self._load_from_mark(chat_id, mark)
+        first = first_unread(msgs, mark)
+        return first is not None and self._show_window(chat_id, msgs, first)
+
+    def _load_from_mark(self, chat_id: int, mark: int) -> list[dict[str, Any]]:
+        """Load msgs around the read mark, or none when the first unread may be missing"""
+        deadline = time.monotonic() + UNREAD_TIMEOUT
+        # the mark is 0 in a chat that was never read, but TDLib takes 0 as the newest msg
+        msgs = self._load_window(chat_id, mark or 1, UNREAD_TIMEOUT) or []
+        for _ in range(UNREAD_PAGES):
+            if not msgs or msgs[-1]["id"] <= mark:
+                return msgs
+            oldest = msgs[-1]["id"]
+            left = max(deadline - time.monotonic(), 0)
+            page = self._load_window(chat_id, oldest, left, newer=0)
+            if page is None:
+                return []
+            if not page:
+                return msgs
+            msgs += [msg for msg in page if msg["id"] < oldest]
+        return msgs if msgs[-1]["id"] <= mark else []
+
+    def _load_window(
+        self,
+        chat_id: int,
+        msg_id: int,
+        timeout: float = SERVER_TIMEOUT,
+        newer: int = WINDOW // 2,
+    ) -> list[dict[str, Any]] | None:
+        if self.is_playing(chat_id):
+            return None
         try:
-            msgs = self.msgs._history(
+            return self.msgs._history(
                 chat_id,
                 False,
+                timeout=timeout,
                 from_message_id=msg_id,
-                offset=-WINDOW // 2,
+                offset=-newer,
                 limit=WINDOW,
             )
         except (TimeoutError, RuntimeError):
             log.exception("Loading msgs around %s in chat %s failed", msg_id, chat_id)
-            return False
-        if not any(msg["id"] == msg_id for msg in msgs):
-            return False
+            return None
+
+    def _show_window(
+        self, chat_id: int, msgs: list[dict[str, Any]], msg_id: int
+    ) -> bool:
         with self.msgs.lock:
             if chat_id != self.current_chat_id or self.is_playing(chat_id):
                 return False
@@ -968,10 +1019,16 @@ class MsgModel:
             return
         msg.update(fields)
 
-    def _history(self, chat_id: int, only_local: bool, **params: Any) -> list[dict]:
+    def _history(
+        self,
+        chat_id: int,
+        only_local: bool,
+        timeout: float = SERVER_TIMEOUT,
+        **params: Any,
+    ) -> list[dict]:
         result = self.tg.get_chat_history(chat_id, only_local=only_local, **params)
         try:
-            result.wait(timeout=LOCAL_TIMEOUT if only_local else SERVER_TIMEOUT)
+            result.wait(timeout=LOCAL_TIMEOUT if only_local else timeout)
         except TimeoutError:
             log.warning("getChatHistory of chat %s timed out", chat_id)
             if only_local:

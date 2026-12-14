@@ -147,6 +147,7 @@ def command(commands: dict[str, HandlerType]) -> Callable[[FunT], FunT]:
 class Controller:
     last_event: tuple[int, int, bool, str] | None = None
     last_pin: tuple[int, int] | None = None
+    in_msgs = False
 
     def __init__(self, model: Model, view: View, tg: Tdlib) -> None:
         self.model = model
@@ -1492,7 +1493,7 @@ class Controller:
         if (chat_id := self.pick_chat("chat › ")) and self.model.set_current_chat_by_id(
             chat_id
         ):
-            self.render()
+            self.show_chat()
 
     def pick_chat(self, prompt: str) -> int | None:
         rows = "\n".join(
@@ -1534,11 +1535,34 @@ class Controller:
                 self.tg.toggle_chat_is_marked_as_unread(chat["id"], False)
             if chat.get("unread_reaction_count"):
                 self.tg.read_all_chat_reactions(chat["id"])
-        rc = self.handle(msg_handler, self.msgs_chat_size(), first)
+        self.jump_to_unread()
+        self.in_msgs = True
+        try:
+            rc = self.handle(msg_handler, self.msgs_chat_size(), first)
+        finally:
+            self.in_msgs = False
         if rc == "QUIT":
             return rc
         self.chat_size = 0.5
         self.resize()
+
+    def jump_to_unread(self) -> None:
+        chats = self.model.chats.chats
+        if not config.OPEN_AT_UNREAD or self.model.current_chat >= len(chats):
+            return
+        chat = chats[self.model.current_chat]
+        if not chat.get("unread_count"):
+            return
+        if self.model.jump_to_unread(chat):
+            return
+        if self.model.is_playing(chat["id"]):
+            return self.present_error("Stop the player to jump to the first unread msg")
+        return self.present_error("Can't load the first unread msg")
+
+    def show_chat(self) -> None:
+        if self.in_msgs:
+            self.jump_to_unread()
+        self.render()
 
     @bind(chat_handler, ["<Mouse>"])
     @bind(msg_handler, ["<Mouse>"])
@@ -1549,7 +1573,7 @@ class Controller:
             return
         index = self.model.chats_top + slot
         if index != self.model.current_chat and self.model.set_current_chat(index):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["g"])
     def top_chat(self) -> None:
@@ -1560,13 +1584,13 @@ class Controller:
     @bind(msg_handler, ["]"])
     def next_chat(self, repeat_factor: int = 1) -> None:
         if self.model.next_chat(repeat_factor):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["k", "<Up>", "^P"], repeat_factor=True)
     @bind(msg_handler, ["["])
     def prev_chat(self, repeat_factor: int = 1) -> None:
         if self.model.prev_chat(repeat_factor):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["J"])
     def jump_10_chats_down(self) -> None:

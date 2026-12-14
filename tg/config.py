@@ -118,6 +118,7 @@ CHAT_LIST_WIDTH = 25
 MSG_SCROLL: str = "smooth"
 UNREAD_LABEL: str = "Unread"
 UNREAD_COLOR: int | None = None
+OPEN_AT_UNREAD = False
 
 CHAT_ROWS = 2
 
