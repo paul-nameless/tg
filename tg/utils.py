@@ -270,7 +270,7 @@ def is_no(resp: str) -> bool:
 
 def get_duration(file_path: str) -> int:
     cmd = ["ffprobe", "-v", "error", "-i", file_path, "-show_format"]
-    stdout = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode().splitlines()
+    stdout = subprocess.check_output(cmd, stderr=subprocess.PIPE).decode().splitlines()
     line = next((line for line in stdout if "duration" in line), None)
     if line:
         _, duration = line.split("=")
@@ -290,7 +290,7 @@ def get_video_resolution(file_path: str) -> tuple[int, int]:
         "default=noprint_wrappers=1",
         file_path,
     ]
-    lines = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode().splitlines()
+    lines = subprocess.check_output(cmd, stderr=subprocess.PIPE).decode().splitlines()
     info = {line.split("=")[0]: line.split("=")[1] for line in lines}
     return int(str(info.get("width"))), int(str(info.get("height")))
 
