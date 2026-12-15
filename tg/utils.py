@@ -13,6 +13,7 @@ import shlex
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import threading
 import unicodedata
@@ -124,7 +125,7 @@ class LogWriter:
 
     def write(self, message: str) -> None:
         if message != "\n":
-            self.level.log(self.level, message)
+            self.level(message)
 
     def flush(self) -> None:
         pass
@@ -317,26 +318,31 @@ def notify(
         )
         for arg in shlex.split(cmd)
     ]
-    threading.Thread(target=_run_quietly, args=(args,), daemon=True).start()
+    threading.Thread(target=run_quietly, args=(args, "NOTIFY_CMD"), daemon=True).start()
 
 
-def _run_quietly(args: list[str]) -> None:
-    try:
-        proc = subprocess.run(
-            args,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            start_new_session=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        log.warning("Notification command failed: %s", args, exc_info=True)
-        return
-    if proc.returncode:
-        log.warning("Notification command failed: %s %s", args, proc.stderr.strip())
+def run_quietly(
+    args: str | list[str], name: str, text: str | None = None, shell: bool = False
+) -> None:
+    with tempfile.TemporaryFile("w+", errors="replace") as err:
+        try:
+            proc = subprocess.run(
+                args,
+                input=text,
+                stdin=None if text is not None else subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=err,
+                text=True,
+                shell=shell,
+                start_new_session=True,
+                check=False,
+            )
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log.warning("%s failed", name, exc_info=True)
+            return
+        if proc.returncode:
+            err.seek(0)
+            log.warning("%s failed: %s", name, err.read().strip())
 
 
 def fill_title(fmt: str, **fields: Any) -> str:
@@ -544,16 +550,7 @@ def wrap_spans(spans: list[Span], width: int) -> list[list[Span]]:
 
 
 def copy_to_clipboard(text: str) -> None:
-    proc = subprocess.run(
-        config.COPY_CMD,
-        text=True,
-        input=text,
-        shell=True,
-        check=False,
-        capture_output=True,
-    )
-    if proc.returncode:
-        log.warning("COPY_CMD failed: %s", proc.stderr.strip())
+    run_quietly(config.COPY_CMD, "COPY_CMD", text=text, shell=True)
 
 
 MOUSE_ON = False

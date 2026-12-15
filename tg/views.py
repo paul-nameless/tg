@@ -255,7 +255,7 @@ def sgr(attr: int) -> str:
         codes.append("1")
     if attr & curses.A_DIM:
         codes.append("2")
-    if attr & curses.A_ITALIC:
+    if attr & getattr(curses, "A_ITALIC", 0):
         codes.append("3")
     if attr & (curses.A_REVERSE | curses.A_STANDOUT):
         codes.append("7")

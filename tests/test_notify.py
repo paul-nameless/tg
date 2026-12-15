@@ -85,18 +85,18 @@ class NotifyTest(unittest.TestCase):
         notify.assert_not_called()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class QuietNotifyTest(unittest.TestCase):
     def test_command_output_never_reaches_the_terminal(self) -> None:
         code = (
-            "import logging, time; from tg import utils; logging.disable();"
+            "import logging, threading; from tg import utils; logging.disable();"
             " utils.notify('x', cmd='sh -c \"echo out; echo err >&2; exit 1\"');"
-            " time.sleep(0.5)"
+            " [t.join() for t in threading.enumerate() if t.daemon]"
         )
         proc = subprocess.run(
             [sys.executable, "-c", code], capture_output=True, text=True, check=True
         )
         self.assertEqual((proc.stdout, proc.stderr), ("", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -91,6 +91,14 @@ class TitleSafetyTest(unittest.TestCase):
         )
 
 
+class InlineThread:
+    def __init__(self, target: Any, args: tuple, daemon: bool) -> None:
+        self.run = partial(target, *args)
+
+    def start(self) -> None:
+        self.run()
+
+
 class ReactionNotifyTest(unittest.TestCase):
     @patch("tg.controllers.notify")
     def test_new_reaction_notifies_and_sets_last_event(self, notify: MagicMock) -> None:
@@ -124,6 +132,7 @@ class ReactionNotifyTest(unittest.TestCase):
         with (
             patch("tg.controllers.notify", partial(notify, cmd="notifier {msg}")),
             patch("tg.utils.subprocess.Popen", side_effect=FileNotFoundError),
+            patch("tg.utils.threading.Thread", InlineThread),
             self.assertLogs("tg.utils", "WARNING"),
         ):
             ctrl.notify_for_reactions(-2, 7, [unread("👍")])
