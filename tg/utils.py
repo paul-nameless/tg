@@ -141,7 +141,7 @@ def setup_log() -> None:
     ):
         handler = RotatingFileHandler(
             os.path.join(config.LOG_PATH, filename),
-            maxBytes=parse_size("32MB"),
+            maxBytes=parse_size("10MB"),
             backupCount=1,
         )
         handler.setLevel(level)
@@ -152,6 +152,8 @@ def setup_log() -> None:
         handlers=handlers,
     )
     logging.getLogger().setLevel(config.LOG_LEVEL)
+    for name in ("telegram.client", "telegram.utils", "telegram.worker"):
+        logging.getLogger(name).setLevel(max(logging.INFO, logging.getLogger().level))
     sys.stderr = LogWriter(log.error)
     logging.captureWarnings(True)
 

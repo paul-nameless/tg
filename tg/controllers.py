@@ -1874,7 +1874,6 @@ class Controller:
                 pass
             except Exception:
                 log.exception("Error happened in draw loop")
-            log.debug("Queue size: %d", len(tasks))
             for i, fun in enumerate(tasks):
                 if not self.is_running:
                     break

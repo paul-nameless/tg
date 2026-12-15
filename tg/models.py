@@ -894,7 +894,7 @@ class ChatModel:
             if int(_chat["order"]) != 0:
                 del self.inactive_chats[chat_id]
                 self.add_chat(_chat)
-                log.info(f"Marked chat '{_chat['title']}' as active")
+                log.debug(f"Marked chat '{_chat['title']}' as active")
                 return True
             return False
 
@@ -1041,7 +1041,6 @@ class MsgModel:
 
     def add_message(self, chat_id: int, msg: dict[str, Any]) -> None:
         msg_id = msg["id"]
-        log.debug("adding msg %s", msg_id)
         with self.lock:
             if msg_id in self.msgs[chat_id]:
                 self.msgs[chat_id][msg_id] = msg
