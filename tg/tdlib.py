@@ -1,6 +1,7 @@
 import ctypes
 import getpass
 import queue
+import re
 from collections.abc import Callable
 from enum import Enum
 from typing import Any
@@ -247,7 +248,7 @@ class Tdlib(Telegram):
         reply_to: int | None = None,
         mentions: dict[str, int] | None = None,
     ) -> AsyncResult:
-        result = self.parse_text_entities(text)
+        result = self.parse_text_entities(escape_usernames(text))
         result.wait()
         formatted_text = result_update(result) or {
             "@type": "formattedText",
@@ -748,6 +749,10 @@ def is_muted(chat: dict[str, Any], scope_muted: Callable[[str], bool]) -> bool:
         return settings.get("mute_for", 0) > 0
     scope = notification_scope(chat)
     return scope is not None and scope_muted(scope)
+
+
+def escape_usernames(text: str) -> str:
+    return re.sub(r"@\w+", lambda m: m.group().replace("_", "\\_"), text)
 
 
 def add_mentions(formatted_text: dict[str, Any], mentions: dict[str, int]) -> None:

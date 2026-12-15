@@ -1,9 +1,11 @@
 import unittest
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+from tests.helpers import make_controller
+from tg import controllers
 from tg.models import Model
-from tg.tdlib import add_mentions
+from tg.tdlib import add_mentions, escape_usernames
 
 
 def member(user_id: int) -> dict[str, Any]:
@@ -36,6 +38,33 @@ class AddMentionsTest(unittest.TestCase):
         self.assertEqual(text["entities"][0]["length"], 3)
 
 
+class EscapeUsernamesTest(unittest.TestCase):
+    def test_escapes_underscores_only_in_usernames(self) -> None:
+        self.assertEqual(escape_usernames("@a_b hi @c_d x_y"), "@a\\_b hi @c\\_d x_y")
+
+
+class ChatInfoMembersTest(unittest.TestCase):
+    def test_lists_members_and_counts_the_rest(self) -> None:
+        model = MagicMock()
+        model.chats.chats = [{"type": {"@type": "chatTypeBasicGroup"}}]
+        model.current_chat = 0
+        model.get_chat_info.return_value = {"Group": "3 members"}
+        model.group_members.return_value = list(range(2, 60))
+        model.users.get_user.side_effect = lambda user_id: {
+            "first_name": f"U{user_id}",
+            "usernames": {"active_usernames": ["bob"] if user_id == 2 else []},
+        }
+        ctrl = make_controller(model=model)
+        shown = MagicMock()
+        with patch.object(controllers, "suspend") as suspend:
+            suspend.return_value.__enter__.return_value = shown
+            ctrl.show_chat_info()
+        text = shown.run_with_input.call_args[0][1]
+        self.assertIn("Members:\n  U2 @bob\n  U3\n", text)
+        self.assertIn("  U51\n  and 8 more", text)
+        self.assertNotIn("U52", text)
+
+
 class GroupMembersTest(unittest.TestCase):
     def model(self, update: dict[str, Any]) -> Model:
         model = Model.__new__(Model)
@@ -64,6 +93,12 @@ class GroupMembersTest(unittest.TestCase):
         }
         self.assertEqual(model.group_members(chat), [6])
         self.tg.get_supergroup_members.assert_called_once_with(4)
+
+    def test_timeout_gives_none(self) -> None:
+        model = self.model({})
+        self.tg.get_basic_group_full_info.return_value.wait.side_effect = TimeoutError
+        chat = {"type": {"@type": "chatTypeBasicGroup", "basic_group_id": 3}}
+        self.assertEqual(model.group_members(chat), [])
 
     def test_channel_and_private_have_none(self) -> None:
         model = self.model({"members": [member(6)]})

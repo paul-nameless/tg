@@ -83,6 +83,7 @@ FunT = TypeVar("FunT", bound=FunctionType)
 PLAYABLE = ("voice", "audio")
 STATUS_SECONDS = 3
 HISTORY_SIZE = 50
+INFO_MEMBERS = 50
 EMOJI_KEYS = "esc:print-query,ctrl-c:print-query,enter:accept-or-print-query"
 PLAYER_MENU = (
     "<Space> pause  n/p j/k next/prev  h/l seek  0-9 jump to 0-90%"
@@ -209,12 +210,19 @@ class Controller:
         """Show chat information"""
         chat = self.model.chats.chats[self.model.current_chat]
         info = self.model.get_chat_info(chat)
+        text = "\n".join(f"{k}: {v}" for k, v in info.items() if v)
+        if members := self.members(chat):
+            shown = "\n".join(
+                f"  {name} {handle}".rstrip()
+                for _, name, handle in members[:INFO_MEMBERS]
+            )
+            more = len(members) - INFO_MEMBERS
+            text += f"\nMembers:\n{shown}" + (
+                f"\n  and {more} more" if more > 0 else ""
+            )
 
         with suspend(self.view) as s:
-            s.run_with_input(
-                config.VIEW_TEXT_CMD,
-                "\n".join(f"{k}: {v}" for k, v in info.items() if v),
-            )
+            s.run_with_input(config.VIEW_TEXT_CMD, text)
 
     @bind(msg_handler, ["u"])
     def show_user_info(self) -> None:
@@ -749,9 +757,8 @@ class Controller:
         self.tg.send_chat_action(chat_id, ChatAction.chatActionCancel)
         return None
 
-    def pick_member(self) -> str:
-        chat = self.model.chats.chats[self.model.current_chat]
-        rows = []
+    def members(self, chat: dict[str, Any]) -> list[tuple[int, str, str]]:
+        found = []
         for user_id in self.model.group_members(chat):
             user = self.model.users.get_user(user_id)
             name = " ".join(
@@ -759,7 +766,15 @@ class Controller:
             )
             handle = username(user)
             if name or handle:
-                rows.append(f"{user_id}\t{name}\t{'@' + handle if handle else ''}")
+                found.append((user_id, name, f"@{handle}" if handle else ""))
+        return found
+
+    def pick_member(self) -> str:
+        chat = self.model.chats.chats[self.model.current_chat]
+        rows = [
+            f"{user_id}\t{name}\t{handle}"
+            for user_id, name, handle in self.members(chat)
+        ]
         if not rows:
             self.present_info("Can't list the members of this chat")
             return ""

@@ -537,7 +537,10 @@ class Model:
             result = self.tg.get_supergroup_members(chat["type"]["supergroup_id"])
         else:
             return []
-        result.wait(timeout=MEMBERS_TIMEOUT)
+        try:
+            result.wait(timeout=MEMBERS_TIMEOUT)
+        except TimeoutError:
+            return []
         members = result_update(result).get("members") or []
         return [
             sender["user_id"]
