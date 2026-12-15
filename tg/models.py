@@ -64,6 +64,7 @@ class Model:
         self.pinned: dict[int, dict[str, Any] | None] = {}
         self.pinned_gen: dict[int, int] = defaultdict(int)
         self.detached: set[int] = set()
+        self.unread_windows: set[int] = set()
         self.held: dict[int, dict[int, dict[str, Any]]] = defaultdict(dict)
         self.loading: set[int] = set()
         self.history_end: set[int] = set()
@@ -140,11 +141,18 @@ class Model:
                 return self.msgs.jump_to_msg_by_id(chat_id, first)
         return False
 
-    def load_unread(self, chat: dict[str, Any]) -> bool:
+    def load_unread(
+        self, chat: dict[str, Any], unchanged: Callable[[], bool] = lambda: True
+    ) -> bool:
         chat_id, mark = chat["id"], chat["last_read_inbox_message_id"]
         msgs = self._load_from_mark(chat_id, mark)
         first = first_unread(msgs, mark)
-        return first is not None and self._show_window(chat_id, msgs, first)
+        if first is None or not self._show_window(chat_id, msgs, first, unchanged):
+            return False
+        with self.msgs.lock:
+            if chat_id in self.detached:
+                self.unread_windows.add(chat_id)
+        return True
 
     def _load_from_mark(self, chat_id: int, mark: int) -> list[dict[str, Any]]:
         """Load msgs around the read mark, or none when the first unread may be missing"""
@@ -189,10 +197,18 @@ class Model:
             return None
 
     def _show_window(
-        self, chat_id: int, msgs: list[dict[str, Any]], msg_id: int
+        self,
+        chat_id: int,
+        msgs: list[dict[str, Any]],
+        msg_id: int,
+        unchanged: Callable[[], bool] = lambda: True,
     ) -> bool:
         with self.msgs.lock:
-            if chat_id != self.current_chat_id or self.is_playing(chat_id):
+            if (
+                chat_id != self.current_chat_id
+                or self.is_playing(chat_id)
+                or not unchanged()
+            ):
                 return False
             self.msgs.replace(chat_id, msgs, msg_id)
             self.history_end.discard(chat_id)
@@ -211,6 +227,7 @@ class Model:
         return bool(ids) and last.get("id", 0) <= ids[0]
 
     def reattach(self, chat_id: int) -> None:
+        self.unread_windows.discard(chat_id)
         if chat_id in self.detached:
             self.detached.discard(chat_id)
             self.held.pop(chat_id, None)
@@ -283,7 +300,8 @@ class Model:
             return []
         left, self.shown_chat = self.shown_chat, chat_id
         if left is not None and left != chat_id:
-            self.reattach(left)
+            if left not in self.unread_windows:
+                self.reattach(left)
             self.trim_msgs(left)
         msgs_left = page_size - 1 - current_position
         offset = max(msgs_left_scroll_threshold - msgs_left, 0)
@@ -395,6 +413,7 @@ class Model:
         if chat_id := self.chats.id_by_index(self.current_chat):
             if chat_id in self.detached:
                 self.reattach(chat_id)
+                self.view_all_msgs()
                 return True
             res = self.msgs.jump_bottom(chat_id)
         self.view_current_msg()

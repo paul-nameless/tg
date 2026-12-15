@@ -1536,14 +1536,14 @@ class Controller:
                 self.tg.toggle_chat_is_marked_as_unread(chat["id"], False)
             if chat.get("unread_reaction_count"):
                 self.tg.read_all_chat_reactions(chat["id"])
-        self.jump_to_unread()
+        self.jump_to_unread(report=True)
         rc = self.handle(msg_handler, self.msgs_chat_size(), first)
         if rc == "QUIT":
             return rc
         self.chat_size = 0.5
         self.resize()
 
-    def jump_to_unread(self) -> None:
+    def jump_to_unread(self, report: bool = False) -> None:
         chats = self.model.chats.chats
         if not config.OPEN_AT_UNREAD or self.model.current_chat >= len(chats):
             return
@@ -1553,19 +1553,37 @@ class Controller:
         if chat["id"] in self.unread_loading or self.model.jump_to_loaded_unread(chat):
             return
         self.unread_loading.add(chat["id"])
-        Thread(target=self._load_unread, args=(chat,), daemon=True).start()
+        start = (
+            self.model.msgs.current_msgs.get(chat["id"], 0),
+            self.read_mark(chat["id"]),
+        )
+        Thread(
+            target=self._load_unread, args=(chat, start, report), daemon=True
+        ).start()
 
-    def _load_unread(self, chat: dict[str, Any]) -> None:
+    def _load_unread(
+        self, chat: dict[str, Any], start: tuple[int, int], report: bool
+    ) -> None:
+        chat_id = chat["id"]
+
+        def unchanged() -> bool:
+            cursor = self.model.msgs.current_msgs.get(chat_id, 0)
+            return (cursor, self.read_mark(chat_id)) == start
+
         try:
             time.sleep(UNREAD_DELAY)
-            if chat["id"] != self.model.current_chat_id:
+            if chat_id != self.model.current_chat_id:
                 return
-            if self.model.load_unread(chat):
+            if self.model.load_unread(chat, unchanged):
                 self.render_msgs()
-            elif chat["id"] == self.model.current_chat_id:
+            elif report and chat_id == self.model.current_chat_id and unchanged():
                 self.present_error("Can't load the first unread msg")
         finally:
             self.unread_loading.discard(chat["id"])
+
+    def read_mark(self, chat_id: int) -> int:
+        chat = next((c for c in self.model.chats.chats if c["id"] == chat_id), {})
+        return chat.get("last_read_inbox_message_id", 0)
 
     def show_chat(self) -> None:
         self.jump_to_unread()

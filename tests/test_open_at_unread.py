@@ -128,6 +128,23 @@ class FirstUnreadTest(unittest.TestCase):
         self.assertFalse(self.jump())
         self.assertEqual(self.selected(), 1000)
 
+    def test_unread_window_is_kept_until_reattached(self) -> None:
+        self.assertTrue(self.jump())
+        self.assertIn(7, self.model.unread_windows)
+        self.model.shown_chat = 7
+        self.model.chats.chats.append({"id": 8, "last_message": {"id": 1}})
+        self.model.current_chat = 1
+        self.model.history_end.add(8)
+        self.model.fetch_msgs()
+        self.assertIn(7, self.model.detached)
+        self.model.reattach(7)
+        self.assertNotIn(7, self.model.unread_windows)
+
+    def test_bottom_of_an_unread_window_reads_the_chat(self) -> None:
+        self.assertTrue(self.jump())
+        self.model.jump_bottom()
+        self.tg.view_messages.assert_called_once_with(7, [1000])
+
 
 class OpenChatTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -136,6 +153,7 @@ class OpenChatTest(unittest.TestCase):
         self.ctrl = make_controller(model=self.model, view=self.view)
         self.ctrl.unread_loading = set()
         self.model.chats.chats = [self.chat]
+        self.model.msgs.current_msgs = {7: 0}
         self.model.current_chat = 0
         self.model.current_chat_id = 7
         self.model.is_playing.return_value = False
@@ -181,7 +199,7 @@ class OpenChatTest(unittest.TestCase):
         self.open()
         self.model.load_unread.assert_not_called()
         self.run_load()
-        self.model.load_unread.assert_called_once_with(self.chat)
+        self.assertEqual(self.model.load_unread.call_args.args[0], self.chat)
         self.render.assert_called_once_with()
         self.assertEqual(self.ctrl.unread_loading, set())
 
@@ -205,6 +223,35 @@ class OpenChatTest(unittest.TestCase):
         self.open()
         self.run_load()
         self.error.assert_called_once_with("Can't load the first unread msg")
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_browsing_hides_errors(self) -> None:
+        self.model.load_unread.return_value = False
+        self.ctrl.show_chat = Controller.show_chat.__get__(self.ctrl)
+        with patch.object(Controller, "render"):
+            self.ctrl.show_chat()
+        self.run_load()
+        self.error.assert_not_called()
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_load_is_dropped_after_the_user_moves_or_reads(self) -> None:
+        self.open()
+        unchanged = None
+
+        def load(chat: dict[str, Any], check: Any) -> bool:
+            nonlocal unchanged
+            unchanged = check
+            return False
+
+        self.model.load_unread.side_effect = load
+        self.run_load()
+        assert unchanged is not None
+        self.assertTrue(unchanged())
+        self.model.msgs.current_msgs[7] = 3
+        self.assertFalse(unchanged())
+        self.model.msgs.current_msgs[7] = 0
+        self.chat["last_read_inbox_message_id"] = 1000
+        self.assertFalse(unchanged())
 
     @patch("tg.config.OPEN_AT_UNREAD", True)
     def test_nothing_unread_or_playing(self) -> None:
