@@ -37,6 +37,15 @@ class AddMentionsTest(unittest.TestCase):
         add_mentions(text, {"Al": 5})
         self.assertEqual(text["entities"][0]["offset"], 9)
 
+    def test_links_the_last_free_occurrence(self) -> None:
+        text: dict[str, Any] = {
+            "@type": "formattedText",
+            "text": "Ann Lee and Ann, cc @Ann",
+        }
+        add_mentions(text, {"Ann": 5, "Ann Lee": 6})
+        found = {e["type"]["user_id"]: e["offset"] for e in text["entities"]}
+        self.assertEqual(found, {6: 0, 5: 12})
+
     def test_plain_text_without_entities(self) -> None:
         text: dict[str, Any] = {"@type": "formattedText", "text": "Bob"}
         add_mentions(text, {"Bob": 5})

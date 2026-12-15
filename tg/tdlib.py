@@ -759,11 +759,17 @@ def escape_usernames(text: str) -> str:
 
 def add_mentions(formatted_text: dict[str, Any], mentions: dict[str, int]) -> None:
     text = formatted_text["text"]
-    for name, user_id in mentions.items():
-        found = re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)
-        if not found:
+    taken: list[range] = []
+    for name, user_id in sorted(mentions.items(), key=lambda m: -len(m[0])):
+        spans = [
+            found.span()
+            for found in re.finditer(rf"(?<![\w@]){re.escape(name)}(?!\w)", text)
+            if not any(found.start() in span for span in taken)
+        ]
+        if not spans:
             continue
-        start = found.start()
+        start, end = spans[-1]
+        taken.append(range(start, end))
         formatted_text.setdefault("entities", []).append(
             {
                 "@type": "textEntity",

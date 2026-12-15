@@ -211,10 +211,9 @@ class Controller:
         chat = self.model.chats.chats[self.model.current_chat]
         info = self.model.get_chat_info(chat)
         text = "\n".join(f"{k}: {v}" for k, v in info.items() if v)
-        if members := self.members(chat):
-            shown = members[:INFO_MEMBERS]
+        if members := self.members(chat, INFO_MEMBERS):
             text += "\nMembers:\n" + "\n".join(
-                f"  {name} {handle}".rstrip() for _, name, handle in shown
+                f"  {name} {handle}".rstrip() for _, name, handle in members
             )
 
         with suspend(self.view) as s:
@@ -753,9 +752,11 @@ class Controller:
         self.tg.send_chat_action(chat_id, ChatAction.chatActionCancel)
         return None
 
-    def members(self, chat: dict[str, Any]) -> list[tuple[int, str, str]]:
+    def members(
+        self, chat: dict[str, Any], limit: int | None = None
+    ) -> list[tuple[int, str, str]]:
         found = []
-        for user_id in self.model.group_members(chat):
+        for user_id in self.model.group_members(chat)[:limit]:
             user = self.model.users.get_user(user_id)
             name = " ".join(
                 f"{user.get('first_name', '')} {user.get('last_name', '')}".split()
