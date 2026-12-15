@@ -156,6 +156,18 @@ class FirstUnreadTest(unittest.TestCase):
         self.assertTrue(self.model._show_window(7, [self.make(950)], 950))
         self.assertNotIn(7, self.model.unread_windows)
 
+    def test_reading_with_r_goes_to_the_newest_msg(self) -> None:
+        ctrl = make_controller(model=self.model, tg=self.tg)
+        self.assertTrue(self.jump())
+        with patch.object(Controller, "render"):
+            ctrl.read_msgs()
+        self.assertNotIn(7, self.model.detached)
+        self.load([1000, 999, 998])
+        self.model.msgs.current_msgs[7] = 2
+        with patch.object(Controller, "render"):
+            ctrl.read_msgs()
+        self.assertEqual(self.model.msgs.current_msgs[7], 0)
+
 
 class OpenChatTest(unittest.TestCase):
     def setUp(self) -> None:
