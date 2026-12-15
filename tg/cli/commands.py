@@ -577,9 +577,18 @@ def send(ctx: Ctx, args: argparse.Namespace) -> Output:
     return _send_content(ctx, chat, content, args.reply_to)
 
 
+MEDIA_KINDS = {
+    **dict.fromkeys(("jpg", "jpeg", "png", "webp"), "photo"),
+    "gif": "animation",
+    **dict.fromkeys(("mp4", "m4v", "mov"), "video"),
+    **dict.fromkeys(("mp3", "m4a", "flac", "ogg", "oga", "opus"), "audio"),
+}
+
+
 def file_content(path: str, as_file: bool) -> dict[str, Any]:
-    kind = "" if as_file else utils.get_mime(path)
-    if kind == "image":
+    ext = os.path.splitext(path)[1].lower().lstrip(".")
+    kind = "" if as_file else MEDIA_KINDS.get(ext, "")
+    if kind == "photo":
         return photo_message_content(path)
     if kind == "animation":
         return animation_message_content(path)
@@ -599,7 +608,7 @@ T = TypeVar("T")
 def _probe(fun: Callable[[str], T], path: str, default: T) -> T:
     try:
         return fun(path)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         return default
 
 
@@ -616,8 +625,16 @@ def _send_content(
             results[update["old_message_id"]] = update
             done.notify_all()
 
+    last_progress = [time.monotonic()]
+
+    def on_file(update: dict[str, Any]) -> None:
+        if (update["file"].get("remote") or {}).get("is_uploading_active"):
+            with done:
+                last_progress[0] = time.monotonic()
+
     ctx.session.on("updateMessageSendSucceeded", on_result)
     ctx.session.on("updateMessageSendFailed", on_result)
+    ctx.session.on("updateFile", on_file)
 
     params: dict[str, Any] = {
         "chat_id": chat["id"],
@@ -633,7 +650,11 @@ def _send_content(
     except RequestTimeout as e:
         raise CliError(f"{e}; delivery unknown, check the chat before retrying") from e
     with done:
-        done.wait_for(lambda: temp_id in results, timeout=SEND_TIMEOUT)
+        while temp_id not in results:
+            left = last_progress[0] + SEND_TIMEOUT - time.monotonic()
+            if left <= 0:
+                break
+            done.wait(min(left, 1))
         update = results.get(temp_id)
 
     title = chat.get("title", "")

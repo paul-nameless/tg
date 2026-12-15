@@ -200,11 +200,25 @@ def _emit(data: dict[str, Any], lines: list[str], args: argparse.Namespace) -> N
     sys.stdout.flush()
 
 
+def parse_args(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
+    args, extra = parser.parse_known_args(argv)
+    late_text = (
+        getattr(args, "text", "") is None
+        and len(extra) == 1
+        and (extra[0] == "-" or not extra[0].startswith("-"))
+    )
+    if late_text:
+        args.text = extra[0]
+    elif extra:
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
+    return args
+
+
 def main(argv: list[str]) -> int:
     from tg.cli.commands import COMMANDS, Ctx
 
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parse_args(parser, argv)
     if args.command == "help":
         parser.print_help()
         return 0

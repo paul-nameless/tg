@@ -213,7 +213,7 @@ class FakeSession:
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
-    return cli.build_parser().parse_args(argv)
+    return cli.parse_args(cli.build_parser(), argv)
 
 
 def run(session: FakeSession, argv: list[str]) -> dict[str, Any]:
@@ -483,6 +483,9 @@ class SendFileTest(unittest.TestCase):
             ("song.mp3", "inputMessageAudio"),
             ("clip.gif", "inputMessageAnimation"),
             ("notes.txt", "inputMessageDocument"),
+            ("code.ts", "inputMessageDocument"),
+            ("movie.mkv", "inputMessageDocument"),
+            ("logo.svg", "inputMessageDocument"),
         ]:
             with self.subTest(name=name):
                 self.file = self.file.with_name(name)
@@ -541,6 +544,12 @@ class SendFileTest(unittest.TestCase):
             run(self.session, ["send", "An", "--file", str(self.file)])
         self.assertEqual(e.exception.code, EXIT_CHAT)
         self.assertNotIn("sendMessage", self.session.methods())
+
+    def test_text_after_the_options(self) -> None:
+        run(self.session, ["send", "1", "--file", str(self.file), "Q3"])
+        self.assertEqual(self.content()["caption"]["text"], "Q3")
+        run(self.session, ["send", "1", "--reply-to", "5", "hi"])
+        self.assertEqual(self.content()["text"]["text"], "hi")
 
     def test_as_file_needs_a_file(self) -> None:
         with self.assertRaises(CliError) as e:
