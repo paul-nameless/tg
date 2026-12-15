@@ -82,6 +82,29 @@ class SecretChatState(Enum):
     secretChatStateClosed = "closed"
 
 
+def document_message_content(
+    file_path: str, *, force_document: bool = False
+) -> dict[str, Any]:
+    return {
+        "@type": "inputMessageDocument",
+        "document": {
+            "@type": "inputDocument",
+            "document": {"@type": "inputFileLocal", "path": file_path},
+            "disable_content_type_detection": force_document,
+        },
+    }
+
+
+def photo_message_content(file_path: str) -> dict[str, Any]:
+    return {
+        "@type": "inputMessagePhoto",
+        "photo": {
+            "@type": "inputPhoto",
+            "photo": {"@type": "inputFileLocal", "path": file_path},
+        },
+    }
+
+
 class Tdlib(Telegram):
     unread_chat_count = 0
 
@@ -258,13 +281,7 @@ class Tdlib(Telegram):
         data = {
             "@type": "sendMessage",
             "chat_id": chat_id,
-            "input_message_content": {
-                "@type": "inputMessageDocument",
-                "document": {
-                    "@type": "inputDocument",
-                    "document": {"@type": "inputFileLocal", "path": file_path},
-                },
-            },
+            "input_message_content": document_message_content(file_path),
         }
         return self._send_data(data)
 
@@ -300,13 +317,7 @@ class Tdlib(Telegram):
         data = {
             "@type": "sendMessage",
             "chat_id": chat_id,
-            "input_message_content": {
-                "@type": "inputMessagePhoto",
-                "photo": {
-                    "@type": "inputPhoto",
-                    "photo": {"@type": "inputFileLocal", "path": file_path},
-                },
-            },
+            "input_message_content": photo_message_content(file_path),
         }
         return self._send_data(data)
 

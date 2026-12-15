@@ -89,6 +89,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("text", help="message text, - reads stdin")
     p.add_argument("--reply-to", type=int, help="msg_id to reply to")
 
+    p = sub.add_parser("send-file", parents=[common], help="send a local file")
+    p.add_argument("chat")
+    p.add_argument("path", help="path to a local file")
+    p.add_argument(
+        "--photo", action="store_true", help="send as a photo instead of a file"
+    )
+    p.add_argument("--caption", help="optional plain-text caption")
+    p.add_argument("--reply-to", type=int, help="msg_id to reply to")
+
     p = sub.add_parser("mark-read", parents=[common], help="mark a chat as read")
     p.add_argument("chat")
     p.add_argument("--up-to", type=int, help="mark read up to this msg_id")

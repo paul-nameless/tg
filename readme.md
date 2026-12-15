@@ -111,6 +111,7 @@ tg search "invoice" --chat me    # search messages
 tg download @alice 12345 --out ~/Downloads
 tg mark-read @alice
 tg send @alice "on my way"       # disabled unless CLI_SEND = True
+tg send-file me ./report.pdf     # sends the original file to Saved Messages
 tg watch --count 1 --timeout 600  # wait for the next new message
 tg whoami
 tg help                          # all commands; tg <command> -h for flags
@@ -118,6 +119,7 @@ tg help                          # all commands; tg <command> -h for flags
 
 - Commands use the same session as the TUI, so close the TUI first (they exit with code 6 while it runs). Log in once with `tg login` or by starting the TUI.
 - Reading never marks messages as read. Sending is off by default; enable it in `conf.py` with `CLI_SEND = True`, and optionally limit it with `CLI_SEND_ALLOWLIST = ["@alice", 12345]`.
+- `send-file` uses the same permissions and exact chat matching as `send`. Add `--photo` to send a photo instead of the original file, or `--caption` / `--reply-to` to attach a caption or reply. A `pending` result means delivery is not confirmed; keep the local file and check the chat rather than resending.
 - `TG_API_ID` and `TG_API_HASH` env vars override `API_ID`/`API_HASH`.
 
 

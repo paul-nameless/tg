@@ -19,10 +19,17 @@ from tg.cli.session import (
     EXIT_TIMEOUT,
     EXIT_USAGE,
     CliError,
+    RequestTimeout,
     Session,
 )
 from tg.msg import MsgProxy
-from tg.tdlib import ChatType, get_chat_type, is_muted
+from tg.tdlib import (
+    ChatType,
+    document_message_content,
+    get_chat_type,
+    is_muted,
+    photo_message_content,
+)
 
 Output = tuple[dict[str, Any], list[str]]
 
@@ -549,10 +556,39 @@ def send(ctx: Ctx, args: argparse.Namespace) -> Output:
     if not text.strip():
         raise CliError("empty message", EXIT_USAGE)
 
+    content = {
+        "@type": "inputMessageText",
+        "text": {"@type": "formattedText", "text": text},
+    }
+    return _send_content(ctx, chat, content, args.reply_to)
+
+
+def send_file(ctx: Ctx, args: argparse.Namespace) -> Output:
+    ensure_send_enabled()
+    chat = ctx.resolve(args.chat, strict=True)
+    send_allowed(ctx, chat)
+    path = os.path.abspath(os.path.expanduser(args.path))
+    if not os.path.isfile(path) or not os.access(path, os.R_OK):
+        raise CliError(f"not a readable regular file: {render.quote(path)}", EXIT_USAGE)
+    content = (
+        photo_message_content(path)
+        if args.photo
+        else document_message_content(path, force_document=True)
+    )
+    if args.caption:
+        content["caption"] = {"@type": "formattedText", "text": args.caption}
+    return _send_content(ctx, chat, content, args.reply_to)
+
+
+def _send_content(
+    ctx: Ctx, chat: dict[str, Any], content: dict[str, Any], reply_to: int | None
+) -> Output:
     results: dict[int, dict[str, Any]] = {}
     done = threading.Condition()
 
     def on_result(update: dict[str, Any]) -> None:
+        if update["message"]["chat_id"] != chat["id"]:
+            return
         with done:
             results[update["old_message_id"]] = update
             done.notify_all()
@@ -562,26 +598,26 @@ def send(ctx: Ctx, args: argparse.Namespace) -> Output:
 
     params: dict[str, Any] = {
         "chat_id": chat["id"],
-        "input_message_content": {
-            "@type": "inputMessageText",
-            "text": {"@type": "formattedText", "text": text},
-        },
+        "input_message_content": content,
     }
-    if args.reply_to:
+    if reply_to:
         params["reply_to"] = {
             "@type": "inputMessageReplyToMessage",
-            "message_id": args.reply_to,
+            "message_id": reply_to,
         }
-    temp_id = ctx.call("sendMessage", **params)["id"]
+    try:
+        temp_id = ctx.call("sendMessage", **params)["id"]
+    except RequestTimeout as e:
+        raise CliError(f"{e}; delivery unknown, check the chat before retrying") from e
     with done:
         done.wait_for(lambda: temp_id in results, timeout=SEND_TIMEOUT)
-    update = results.get(temp_id)
+        update = results.get(temp_id)
 
     title = chat.get("title", "")
     if update is None:
         data = {"status": "pending", "msg_id": temp_id, "chat_id": chat["id"]}
         line = render.kv(pending="yes", msg_id=temp_id, chat_id=chat["id"], title=title)
-        return data, [line, "note: queued, Telegram sends it later; do not resend"]
+        return data, [line, "note: queued, delivery not confirmed; do not resend"]
     if update["@type"] == "updateMessageSendFailed":
         error = update.get("error", {}).get("message", "unknown error")
         raise CliError(f"send failed: {error}")
@@ -762,6 +798,7 @@ COMMANDS: dict[str, Callable[[Ctx, argparse.Namespace], Output | None]] = {
     "history": history,
     "search": search,
     "send": send,
+    "send-file": send_file,
     "mark-read": mark_read,
     "download": download,
     "whoami": whoami,

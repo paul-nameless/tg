@@ -30,6 +30,10 @@ class CliError(Exception):
         self.code = code
 
 
+class RequestTimeout(CliError):
+    pass
+
+
 class Session:
     def __init__(self, tg: Tdlib, lock_file: IO[str]) -> None:
         self.tg = tg
@@ -43,7 +47,7 @@ class Session:
         try:
             result.wait(timeout=timeout)
         except TimeoutError:
-            raise CliError(f"{method}: no response in {timeout:.0f}s")
+            raise RequestTimeout(f"{method}: no response in {timeout:.0f}s") from None
         if result.error:
             info = result.error_info or {}
             raise CliError(f"{method}: {info.get('message', info)}")
