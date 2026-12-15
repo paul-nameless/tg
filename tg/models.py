@@ -132,6 +132,15 @@ class Model:
             return False
         return self._show_window(chat_id, msgs, msg_id)
 
+    def above_read_mark(self, chat: dict[str, Any]) -> bool:
+        chat_id = chat["id"]
+        with self.msgs.lock:
+            ids = self.msgs.msg_ids[chat_id]
+            if not ids:
+                return False
+            cursor = min(self.msgs.current_msgs.get(chat_id, 0), len(ids) - 1)
+            return ids[cursor] < chat["last_read_inbox_message_id"]
+
     def jump_to_loaded_unread(self, chat: dict[str, Any]) -> bool:
         chat_id, mark = chat["id"], chat["last_read_inbox_message_id"]
         with self.msgs.lock:

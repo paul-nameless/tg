@@ -1559,7 +1559,7 @@ class Controller:
             if report:
                 self.unread_report.add(chat["id"])
             return
-        if self.model.jump_to_loaded_unread(chat):
+        if self.model.above_read_mark(chat) or self.model.jump_to_loaded_unread(chat):
             return
         self.unread_loading.add(chat["id"])
         start = (

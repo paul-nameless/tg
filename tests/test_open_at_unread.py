@@ -168,6 +168,17 @@ class FirstUnreadTest(unittest.TestCase):
             ctrl.read_msgs()
         self.assertEqual(self.model.msgs.current_msgs[7], 0)
 
+    def test_keeps_a_place_above_the_read_mark(self) -> None:
+        self.load([1000, 999, 998, 900, 899])
+        self.model.msgs.current_msgs[7] = 4
+        self.assertTrue(self.model.above_read_mark(self.chat))
+        self.model.msgs.current_msgs[7] = 3
+        self.assertFalse(self.model.above_read_mark(self.chat))
+        self.model.msgs.current_msgs[7] = 0
+        self.assertFalse(self.model.above_read_mark(self.chat))
+        self.model.msgs.msg_ids[7] = []
+        self.assertFalse(self.model.above_read_mark(self.chat))
+
 
 class OpenChatTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -180,6 +191,7 @@ class OpenChatTest(unittest.TestCase):
         self.model.current_chat_id = 7
         self.model.is_playing.return_value = False
         self.model.jump_to_loaded_unread.return_value = False
+        self.model.above_read_mark.return_value = False
         thread = patch.object(controllers, "Thread")
         self.thread = thread.start()
         self.addCleanup(thread.stop)
@@ -204,6 +216,13 @@ class OpenChatTest(unittest.TestCase):
 
     @patch("tg.config.OPEN_AT_UNREAD", False)
     def test_setting_off(self) -> None:
+        self.open()
+        self.model.jump_to_loaded_unread.assert_not_called()
+        self.thread.assert_not_called()
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_scrolled_up_keeps_its_place(self) -> None:
+        self.model.above_read_mark.return_value = True
         self.open()
         self.model.jump_to_loaded_unread.assert_not_called()
         self.thread.assert_not_called()
