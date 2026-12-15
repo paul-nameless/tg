@@ -472,12 +472,27 @@ class SendFileTest(unittest.TestCase):
         timeout.start()
         self.addCleanup(timeout.stop)
 
-    def send_file(self, *flags: str) -> dict[str, Any]:
-        return run(self.session, ["send-file", "1", str(self.file), *flags])
+    def send_file(self, *args: str) -> dict[str, Any]:
+        return run(self.session, ["send", "1", *args, "--file", str(self.file)])
 
-    def test_document_by_default(self) -> None:
+    def content(self) -> dict[str, Any]:
+        return self.session.log[-1][1]["input_message_content"]
+
+    def test_kind_follows_the_file_type(self) -> None:
+        for name, kind in [
+            ("song.mp3", "inputMessageAudio"),
+            ("clip.gif", "inputMessageAnimation"),
+            ("notes.txt", "inputMessageDocument"),
+        ]:
+            with self.subTest(name=name):
+                self.file = self.file.with_name(name)
+                self.file.write_bytes(b"test file")
+                self.send_file()
+                self.assertEqual(self.content()["@type"], kind)
+
+    def test_as_file_sends_the_original(self) -> None:
         self.assertEqual(
-            self.send_file(), {"status": "sent", "msg_id": 555, "chat_id": 1}
+            self.send_file("--as-file"), {"status": "sent", "msg_id": 555, "chat_id": 1}
         )
         params = self.session.log[-1][1]
         self.assertEqual(
@@ -493,7 +508,7 @@ class SendFileTest(unittest.TestCase):
         )
 
     def test_photo_caption_and_reply(self) -> None:
-        self.send_file("--photo", "--caption", "a caption", "--reply-to", "42")
+        self.send_file("a caption", "--reply-to", "42")
         params = self.session.log[-1][1]
         self.assertEqual(params["reply_to"]["message_id"], 42)
         self.assertEqual(
@@ -511,7 +526,7 @@ class SendFileTest(unittest.TestCase):
     def test_bad_paths_do_not_send(self) -> None:
         for path in [self.file.parent, self.file.with_suffix(".missing")]:
             with self.subTest(path=path), self.assertRaises(CliError) as e:
-                run(self.session, ["send-file", "1", str(path)])
+                run(self.session, ["send", "1", "--file", str(path)])
             self.assertEqual(e.exception.code, EXIT_USAGE)
         self.assertNotIn("sendMessage", self.session.methods())
 
@@ -520,12 +535,17 @@ class SendFileTest(unittest.TestCase):
             self.send_file()
         self.assertEqual(e.exception.code, EXIT_SEND)
         with self.assertRaises(CliError) as e:
-            run(self.session, ["send-file", "2", str(self.file)])
+            run(self.session, ["send", "2", "--file", str(self.file)])
         self.assertEqual(e.exception.code, EXIT_SEND)
         with self.assertRaises(CliError) as e:
-            run(self.session, ["send-file", "An", str(self.file)])
+            run(self.session, ["send", "An", "--file", str(self.file)])
         self.assertEqual(e.exception.code, EXIT_CHAT)
         self.assertNotIn("sendMessage", self.session.methods())
+
+    def test_as_file_needs_a_file(self) -> None:
+        with self.assertRaises(CliError) as e:
+            run(self.session, ["send", "1", "hi", "--as-file"])
+        self.assertEqual(e.exception.code, EXIT_USAGE)
 
     def test_update_from_another_chat_is_not_delivery(self) -> None:
         self.session.send_result = "other_chat"

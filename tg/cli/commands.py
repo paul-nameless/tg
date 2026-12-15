@@ -5,11 +5,12 @@ import queue
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, TypeVar
 
 from tg import config, utils
 from tg.cli import render
@@ -25,10 +26,13 @@ from tg.cli.session import (
 from tg.msg import MsgProxy
 from tg.tdlib import (
     ChatType,
+    animation_message_content,
+    audio_message_content,
     document_message_content,
     get_chat_type,
     is_muted,
     photo_message_content,
+    video_message_content,
 )
 
 Output = tuple[dict[str, Any], list[str]]
@@ -551,33 +555,52 @@ def send(ctx: Ctx, args: argparse.Namespace) -> Output:
     ensure_send_enabled()
     chat = ctx.resolve(args.chat, strict=True)
     send_allowed(ctx, chat)
-    text = sys.stdin.read() if args.text == "-" else args.text
+    text = sys.stdin.read() if args.text == "-" else args.text or ""
     text = text.rstrip("\n")
-    if not text.strip():
-        raise CliError("empty message", EXIT_USAGE)
+    if args.as_file and not args.file:
+        raise CliError("--as-file needs --file", EXIT_USAGE)
+    if not args.file:
+        if not text.strip():
+            raise CliError("empty message", EXIT_USAGE)
+        content = {
+            "@type": "inputMessageText",
+            "text": {"@type": "formattedText", "text": text},
+        }
+        return _send_content(ctx, chat, content, args.reply_to)
 
-    content = {
-        "@type": "inputMessageText",
-        "text": {"@type": "formattedText", "text": text},
-    }
-    return _send_content(ctx, chat, content, args.reply_to)
-
-
-def send_file(ctx: Ctx, args: argparse.Namespace) -> Output:
-    ensure_send_enabled()
-    chat = ctx.resolve(args.chat, strict=True)
-    send_allowed(ctx, chat)
-    path = os.path.abspath(os.path.expanduser(args.path))
+    path = os.path.abspath(os.path.expanduser(args.file))
     if not os.path.isfile(path) or not os.access(path, os.R_OK):
         raise CliError(f"not a readable regular file: {render.quote(path)}", EXIT_USAGE)
-    content = (
-        photo_message_content(path)
-        if args.photo
-        else document_message_content(path, force_document=True)
-    )
-    if args.caption:
-        content["caption"] = {"@type": "formattedText", "text": args.caption}
+    content = file_content(path, args.as_file)
+    if text.strip():
+        content["caption"] = {"@type": "formattedText", "text": text}
     return _send_content(ctx, chat, content, args.reply_to)
+
+
+def file_content(path: str, as_file: bool) -> dict[str, Any]:
+    kind = "" if as_file else utils.get_mime(path)
+    if kind == "image":
+        return photo_message_content(path)
+    if kind == "animation":
+        return animation_message_content(path)
+    if kind == "audio":
+        return audio_message_content(path)
+    if kind == "video":
+        width, height = _probe(utils.get_video_resolution, path, (0, 0))
+        return video_message_content(
+            path, width, height, _probe(utils.get_duration, path, 0)
+        )
+    return document_message_content(path, force_document=True)
+
+
+T = TypeVar("T")
+
+
+def _probe(fun: Callable[[str], T], path: str, default: T) -> T:
+    try:
+        return fun(path)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return default
 
 
 def _send_content(
@@ -798,7 +821,6 @@ COMMANDS: dict[str, Callable[[Ctx, argparse.Namespace], Output | None]] = {
     "history": history,
     "search": search,
     "send": send,
-    "send-file": send_file,
     "mark-read": mark_read,
     "download": download,
     "whoami": whoami,
