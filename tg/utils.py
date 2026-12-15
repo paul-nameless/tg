@@ -542,15 +542,16 @@ def wrap_spans(spans: list[Span], width: int) -> list[list[Span]]:
 
 
 def copy_to_clipboard(text: str) -> None:
-    subprocess.run(
+    proc = subprocess.run(
         config.COPY_CMD,
         text=True,
         input=text,
         shell=True,
         check=False,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        capture_output=True,
     )
+    if proc.returncode:
+        log.warning("COPY_CMD failed: %s", proc.stderr.strip())
 
 
 MOUSE_ON = False
