@@ -555,6 +555,9 @@ class SendFileTest(unittest.TestCase):
         with self.assertRaises(CliError) as e:
             run(self.session, ["send", "1", "hi", "--as-file"])
         self.assertEqual(e.exception.code, EXIT_USAGE)
+        with self.assertRaises(CliError) as e:
+            run(self.session, ["send", "1", "hi", "--file", ""])
+        self.assertEqual(e.exception.code, EXIT_USAGE)
 
     def test_update_from_another_chat_is_not_delivery(self) -> None:
         self.session.send_result = "other_chat"

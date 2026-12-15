@@ -45,6 +45,7 @@ MAX_HISTORY_REQUESTS = 30
 DOWNLOAD_TIMEOUT = 600.0
 UPDATE_TIMEOUT = 10.0
 SEND_TIMEOUT = 30.0
+UPLOAD_TIMEOUT = 600.0
 
 MEDIA_TYPES = {
     "messagePhoto": "photo",
@@ -557,9 +558,11 @@ def send(ctx: Ctx, args: argparse.Namespace) -> Output:
     send_allowed(ctx, chat)
     text = sys.stdin.read() if args.text == "-" else args.text or ""
     text = text.rstrip("\n")
-    if args.as_file and not args.file:
+    if args.as_file and args.file is None:
         raise CliError("--as-file needs --file", EXIT_USAGE)
-    if not args.file:
+    if args.file == "":
+        raise CliError("empty --file path", EXIT_USAGE)
+    if args.file is None:
         if not text.strip():
             raise CliError("empty message", EXIT_USAGE)
         content = {
@@ -649,9 +652,10 @@ def _send_content(
         temp_id = ctx.call("sendMessage", **params)["id"]
     except RequestTimeout as e:
         raise CliError(f"{e}; delivery unknown, check the chat before retrying") from e
+    deadline = time.monotonic() + UPLOAD_TIMEOUT
     with done:
         while temp_id not in results:
-            left = last_progress[0] + SEND_TIMEOUT - time.monotonic()
+            left = min(last_progress[0] + SEND_TIMEOUT, deadline) - time.monotonic()
             if left <= 0:
                 break
             done.wait(min(left, 1))
