@@ -86,6 +86,7 @@ RESUME_MENU = "<Space> resume  g go to  s forget"
 CACHE_CHECK_SECONDS = 60 * 60
 MAX_SIZE = 2**53 - 1
 STORAGE_TIMEOUT = 30
+UNREAD_DELAY = 0.2
 PALETTE_SKIP = (
     "chat_commands",
     "msg_commands",
@@ -162,6 +163,8 @@ class Controller:
         self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
         self.resume: dict[str, Any] | None = load_resume(SPEED_FILE)
         self.loading_saved = False
+        self.unread_loading: set[int] = set()
+        self.unread_report: set[int] = set()
         atexit.register(self.remember)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
@@ -1452,13 +1455,13 @@ class Controller:
     def next_found_chat(self) -> None:
         """Go to next found chat"""
         if self.model.set_current_chat_by_id(self.model.chats.next_found_chat()):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["N"])
     def prev_found_chat(self) -> None:
         """Go to previous found chat"""
         if self.model.set_current_chat_by_id(self.model.chats.next_found_chat(True)):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["/"])
     def search_contacts(self) -> None:
@@ -1483,7 +1486,7 @@ class Controller:
         self.model.chats.found_chats = chat_ids
 
         if self.model.set_current_chat_by_id(chat_id):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["f"])
     @bind(msg_handler, ["f"])
@@ -1492,7 +1495,7 @@ class Controller:
         if (chat_id := self.pick_chat("chat › ")) and self.model.set_current_chat_by_id(
             chat_id
         ):
-            self.render()
+            self.show_chat()
 
     def pick_chat(self, prompt: str) -> int | None:
         rows = "\n".join(
@@ -1534,11 +1537,73 @@ class Controller:
                 self.tg.toggle_chat_is_marked_as_unread(chat["id"], False)
             if chat.get("unread_reaction_count"):
                 self.tg.read_all_chat_reactions(chat["id"])
+        self.jump_to_unread(report=True)
         rc = self.handle(msg_handler, self.msgs_chat_size(), first)
         if rc == "QUIT":
             return rc
         self.chat_size = 0.5
         self.resize()
+
+    def jump_to_unread(self, report: bool = False) -> None:
+        chats = self.model.chats.chats
+        if not config.OPEN_AT_UNREAD or self.model.current_chat >= len(chats):
+            return
+        chat = chats[self.model.current_chat]
+        if self.model.is_playing(chat["id"]):
+            return
+        if not chat.get("unread_count"):
+            if chat["id"] in self.model.unread_windows:
+                self.model.reattach(chat["id"])
+            return
+        if chat["id"] in self.unread_loading:
+            if report:
+                self.unread_report.add(chat["id"])
+            return
+        if self.model.scrolled_back(chat["id"]) or self.model.jump_to_loaded_unread(
+            chat
+        ):
+            return
+        self.unread_loading.add(chat["id"])
+        start = (
+            self.model.msgs.current_msgs.get(chat["id"], 0),
+            self.read_mark(chat["id"]),
+        )
+        Thread(
+            target=self._load_unread, args=(chat, start, report), daemon=True
+        ).start()
+
+    def _load_unread(
+        self, chat: dict[str, Any], start: tuple[int, int], report: bool
+    ) -> None:
+        chat_id = chat["id"]
+
+        def unchanged() -> bool:
+            cursor = self.model.msgs.current_msgs.get(chat_id, 0)
+            return (cursor, self.read_mark(chat_id)) == start
+
+        try:
+            time.sleep(UNREAD_DELAY)
+            if chat_id != self.model.current_chat_id:
+                return
+            if self.model.load_unread(chat, unchanged):
+                self.render_msgs()
+            elif (
+                chat_id == self.model.current_chat_id
+                and unchanged()
+                and (report or chat_id in self.unread_report)
+            ):
+                self.present_error("Can't load the first unread msg")
+        finally:
+            self.unread_loading.discard(chat_id)
+            self.unread_report.discard(chat_id)
+
+    def read_mark(self, chat_id: int) -> int:
+        chat = next((c for c in self.model.chats.chats if c["id"] == chat_id), {})
+        return chat.get("last_read_inbox_message_id", 0)
+
+    def show_chat(self) -> None:
+        self.jump_to_unread()
+        self.render()
 
     @bind(chat_handler, ["<Mouse>"])
     @bind(msg_handler, ["<Mouse>"])
@@ -1549,24 +1614,24 @@ class Controller:
             return
         index = self.model.chats_top + slot
         if index != self.model.current_chat and self.model.set_current_chat(index):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["g"])
     def top_chat(self) -> None:
         if self.model.first_chat():
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["j", "<Down>", "^N"], repeat_factor=True)
     @bind(msg_handler, ["]"])
     def next_chat(self, repeat_factor: int = 1) -> None:
         if self.model.next_chat(repeat_factor):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["k", "<Up>", "^P"], repeat_factor=True)
     @bind(msg_handler, ["["])
     def prev_chat(self, repeat_factor: int = 1) -> None:
         if self.model.prev_chat(repeat_factor):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["J"])
     def jump_10_chats_down(self) -> None:
@@ -1590,6 +1655,11 @@ class Controller:
         chat = self.model.chats.chats[self.model.current_chat]
         if chat.get("unread_reaction_count"):
             self.tg.read_all_chat_reactions(chat["id"])
+        playing = self.model.is_playing(chat["id"])
+        if chat["id"] in self.model.detached and not playing:
+            self.model.reattach(chat["id"])
+        elif not playing:
+            self.model.msgs.jump_bottom(chat["id"])
         self.render()
 
     @bind(chat_handler, ["m"])

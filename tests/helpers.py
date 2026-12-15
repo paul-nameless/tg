@@ -28,6 +28,8 @@ def make_controller(**attrs: Any) -> Controller:
         "voice_speed": 1.5,
         "resume": None,
         "loading_saved": False,
+        "unread_loading": set(),
+        "unread_report": set(),
         "stream": MagicMock(),
         "playing_kind": None,
         "status_until": 0.0,

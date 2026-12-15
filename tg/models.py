@@ -4,7 +4,7 @@ import shutil
 import sys
 import time
 from collections import defaultdict, namedtuple
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from threading import RLock, Thread, Timer
 from typing import Any, ClassVar
 
@@ -36,7 +36,14 @@ KEEP_OLDER = 50
 KEEP_MAX = 1000
 WINDOW = 50
 PINS_TIMEOUT = 5
+UNREAD_TIMEOUT = 5
+UNREAD_PAGES = 5
 PINS_PAGES = 5
+
+
+def first_unread(msgs: Iterable[dict[str, Any]], mark: int) -> int | None:
+    unread = (m["id"] for m in msgs if m["id"] > mark and not m.get("is_outgoing"))
+    return min(unread, default=None)
 
 
 class Model:
@@ -57,6 +64,8 @@ class Model:
         self.pinned: dict[int, dict[str, Any] | None] = {}
         self.pinned_gen: dict[int, int] = defaultdict(int)
         self.detached: set[int] = set()
+        self.unread_windows: set[int] = set()
+        self.unread_jumps: dict[int, int] = {}
         self.held: dict[int, dict[int, dict[str, Any]]] = defaultdict(dict)
         self.loading: set[int] = set()
         self.history_end: set[int] = set()
@@ -119,25 +128,103 @@ class Model:
     def jump_to_msg(self, chat_id: int, msg_id: int) -> bool:
         if self.msgs.jump_to_msg_by_id(chat_id, msg_id):
             return True
-        if self.is_playing(chat_id):
+        msgs = self._load_window(chat_id, msg_id)
+        if not msgs or not any(msg["id"] == msg_id for msg in msgs):
             return False
+        return self._show_window(chat_id, msgs, msg_id)
+
+    def scrolled_back(self, chat_id: int) -> bool:
+        with self.msgs.lock:
+            ids = self.msgs.msg_ids[chat_id]
+            if not ids:
+                return False
+            index = self.msgs.current_msgs.get(chat_id, 0)
+            if ids[min(index, len(ids) - 1)] == self.unread_jumps.get(chat_id):
+                return False
+            return bool(index) or chat_id in self.detached
+
+    def jump_to_loaded_unread(self, chat: dict[str, Any]) -> bool:
+        chat_id, mark = chat["id"], chat["last_read_inbox_message_id"]
+        with self.msgs.lock:
+            ids = self.msgs.msg_ids[chat_id]
+            loaded = self.msgs.msgs[chat_id].values()
+            if ids and ids[-1] <= mark and (first := first_unread(loaded, mark)):
+                self.unread_jumps[chat_id] = first
+                return self.msgs.jump_to_msg_by_id(chat_id, first)
+        return False
+
+    def load_unread(
+        self, chat: dict[str, Any], unchanged: Callable[[], bool] = lambda: True
+    ) -> bool:
+        chat_id, mark = chat["id"], chat["last_read_inbox_message_id"]
+        msgs = self._load_from_mark(chat_id, mark)
+        first = first_unread(msgs, mark)
+        if first is None or not self._show_window(chat_id, msgs, first, unchanged):
+            return False
+        with self.msgs.lock:
+            self.unread_jumps[chat_id] = first
+            if chat_id in self.detached:
+                self.unread_windows.add(chat_id)
+        return True
+
+    def _load_from_mark(self, chat_id: int, mark: int) -> list[dict[str, Any]]:
+        """Load msgs around the read mark, or none when the first unread may be missing"""
+        deadline = time.monotonic() + UNREAD_TIMEOUT
+        # the mark is 0 in a chat that was never read, but TDLib takes 0 as the newest msg
+        msgs = self._load_window(chat_id, mark or 1, UNREAD_TIMEOUT) or []
+        for _ in range(UNREAD_PAGES):
+            if chat_id != self.current_chat_id:
+                return []
+            if not msgs or msgs[-1]["id"] <= mark:
+                return msgs
+            oldest = msgs[-1]["id"]
+            left = max(deadline - time.monotonic(), 0)
+            page = self._load_window(chat_id, oldest, left, newer=0)
+            if page is None:
+                return []
+            if not page:
+                return msgs
+            msgs += [msg for msg in page if msg["id"] < oldest]
+        return msgs if msgs[-1]["id"] <= mark else []
+
+    def _load_window(
+        self,
+        chat_id: int,
+        msg_id: int,
+        timeout: float = SERVER_TIMEOUT,
+        newer: int = WINDOW // 2,
+    ) -> list[dict[str, Any]] | None:
+        if self.is_playing(chat_id):
+            return None
         try:
-            msgs = self.msgs._history(
+            return self.msgs._history(
                 chat_id,
                 False,
+                timeout=timeout,
                 from_message_id=msg_id,
-                offset=-WINDOW // 2,
+                offset=-newer,
                 limit=WINDOW,
             )
         except (TimeoutError, RuntimeError):
             log.exception("Loading msgs around %s in chat %s failed", msg_id, chat_id)
-            return False
-        if not any(msg["id"] == msg_id for msg in msgs):
-            return False
+            return None
+
+    def _show_window(
+        self,
+        chat_id: int,
+        msgs: list[dict[str, Any]],
+        msg_id: int,
+        unchanged: Callable[[], bool] = lambda: True,
+    ) -> bool:
         with self.msgs.lock:
-            if chat_id != self.current_chat_id or self.is_playing(chat_id):
+            if (
+                chat_id != self.current_chat_id
+                or self.is_playing(chat_id)
+                or not unchanged()
+            ):
                 return False
             self.msgs.replace(chat_id, msgs, msg_id)
+            self.unread_windows.discard(chat_id)
             self.history_end.discard(chat_id)
             self.local_end.pop(chat_id, None)
             self.held.pop(chat_id, None)
@@ -154,6 +241,7 @@ class Model:
         return bool(ids) and last.get("id", 0) <= ids[0]
 
     def reattach(self, chat_id: int) -> None:
+        self.unread_windows.discard(chat_id)
         if chat_id in self.detached:
             self.detached.discard(chat_id)
             self.held.pop(chat_id, None)
@@ -226,7 +314,10 @@ class Model:
             return []
         left, self.shown_chat = self.shown_chat, chat_id
         if left is not None and left != chat_id:
-            self.reattach(left)
+            if left in self.unread_windows:
+                self.held.pop(left, None)
+            else:
+                self.reattach(left)
             self.trim_msgs(left)
         msgs_left = page_size - 1 - current_position
         offset = max(msgs_left_scroll_threshold - msgs_left, 0)
@@ -283,6 +374,12 @@ class Model:
             if chat_id in self.detached and msg.get("is_outgoing"):
                 self.reattach(chat_id)
             if chat_id in self.detached:
+                if (
+                    chat_id in self.unread_windows
+                    and chat_id != self.shown_chat
+                    and chat_id not in self.loading
+                ):
+                    return
                 self.held[chat_id][msg["id"]] = msg
                 return
         shown = chat_id in (self.current_chat_id, self.shown_chat)
@@ -338,6 +435,7 @@ class Model:
         if chat_id := self.chats.id_by_index(self.current_chat):
             if chat_id in self.detached:
                 self.reattach(chat_id)
+                self.view_all_msgs()
                 return True
             res = self.msgs.jump_bottom(chat_id)
         self.view_current_msg()
@@ -968,10 +1066,16 @@ class MsgModel:
             return
         msg.update(fields)
 
-    def _history(self, chat_id: int, only_local: bool, **params: Any) -> list[dict]:
+    def _history(
+        self,
+        chat_id: int,
+        only_local: bool,
+        timeout: float = SERVER_TIMEOUT,
+        **params: Any,
+    ) -> list[dict]:
         result = self.tg.get_chat_history(chat_id, only_local=only_local, **params)
         try:
-            result.wait(timeout=LOCAL_TIMEOUT if only_local else SERVER_TIMEOUT)
+            result.wait(timeout=LOCAL_TIMEOUT if only_local else timeout)
         except TimeoutError:
             log.warning("getChatHistory of chat %s timed out", chat_id)
             if only_local:
