@@ -65,6 +65,7 @@ class Model:
         self.pinned_gen: dict[int, int] = defaultdict(int)
         self.detached: set[int] = set()
         self.unread_windows: set[int] = set()
+        self.unread_jumps: dict[int, int] = {}
         self.held: dict[int, dict[int, dict[str, Any]]] = defaultdict(dict)
         self.loading: set[int] = set()
         self.history_end: set[int] = set()
@@ -134,9 +135,13 @@ class Model:
 
     def scrolled_back(self, chat_id: int) -> bool:
         with self.msgs.lock:
-            if not self.msgs.msg_ids[chat_id]:
+            ids = self.msgs.msg_ids[chat_id]
+            if not ids:
                 return False
-            return bool(self.msgs.current_msgs.get(chat_id)) or chat_id in self.detached
+            index = self.msgs.current_msgs.get(chat_id, 0)
+            if ids[min(index, len(ids) - 1)] == self.unread_jumps.get(chat_id):
+                return False
+            return bool(index) or chat_id in self.detached
 
     def jump_to_loaded_unread(self, chat: dict[str, Any]) -> bool:
         chat_id, mark = chat["id"], chat["last_read_inbox_message_id"]
@@ -144,6 +149,7 @@ class Model:
             ids = self.msgs.msg_ids[chat_id]
             loaded = self.msgs.msgs[chat_id].values()
             if ids and ids[-1] <= mark and (first := first_unread(loaded, mark)):
+                self.unread_jumps[chat_id] = first
                 return self.msgs.jump_to_msg_by_id(chat_id, first)
         return False
 
@@ -156,6 +162,7 @@ class Model:
         if first is None or not self._show_window(chat_id, msgs, first, unchanged):
             return False
         with self.msgs.lock:
+            self.unread_jumps[chat_id] = first
             if chat_id in self.detached:
                 self.unread_windows.add(chat_id)
         return True

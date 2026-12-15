@@ -1655,9 +1655,10 @@ class Controller:
         chat = self.model.chats.chats[self.model.current_chat]
         if chat.get("unread_reaction_count"):
             self.tg.read_all_chat_reactions(chat["id"])
-        if chat["id"] in self.model.detached:
+        playing = self.model.is_playing(chat["id"])
+        if chat["id"] in self.model.detached and not playing:
             self.model.reattach(chat["id"])
-        else:
+        elif not playing:
             self.model.msgs.jump_bottom(chat["id"])
         self.render()
 

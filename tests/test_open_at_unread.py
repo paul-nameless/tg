@@ -180,6 +180,16 @@ class FirstUnreadTest(unittest.TestCase):
         self.model.msgs.msg_ids[7] = []
         self.assertFalse(self.model.scrolled_back(7))
 
+    def test_the_jumps_own_place_is_not_scrolled_back(self) -> None:
+        self.load([1000, 999, 998, 901, 900])
+        self.assertTrue(self.jump())
+        self.assertEqual(self.selected(), 901)
+        self.assertFalse(self.model.scrolled_back(7))
+        self.model.add_new_msg(7, self.make(1001))
+        self.assertFalse(self.model.scrolled_back(7))
+        self.model.msgs.current_msgs[7] += 1
+        self.assertTrue(self.model.scrolled_back(7))
+
 
 class OpenChatTest(unittest.TestCase):
     def setUp(self) -> None:
