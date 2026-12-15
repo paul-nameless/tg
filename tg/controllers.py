@@ -86,6 +86,7 @@ RESUME_MENU = "<Space> resume  g go to  s forget"
 CACHE_CHECK_SECONDS = 60 * 60
 MAX_SIZE = 2**53 - 1
 STORAGE_TIMEOUT = 30
+UNREAD_DELAY = 0.2
 PALETTE_SKIP = (
     "chat_commands",
     "msg_commands",
@@ -147,7 +148,6 @@ def command(commands: dict[str, HandlerType]) -> Callable[[FunT], FunT]:
 class Controller:
     last_event: tuple[int, int, bool, str] | None = None
     last_pin: tuple[int, int] | None = None
-    in_msgs = False
 
     def __init__(self, model: Model, view: View, tg: Tdlib) -> None:
         self.model = model
@@ -163,6 +163,7 @@ class Controller:
         self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
         self.resume: dict[str, Any] | None = load_resume(SPEED_FILE)
         self.loading_saved = False
+        self.unread_loading: set[int] = set()
         atexit.register(self.remember)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
@@ -1453,13 +1454,13 @@ class Controller:
     def next_found_chat(self) -> None:
         """Go to next found chat"""
         if self.model.set_current_chat_by_id(self.model.chats.next_found_chat()):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["N"])
     def prev_found_chat(self) -> None:
         """Go to previous found chat"""
         if self.model.set_current_chat_by_id(self.model.chats.next_found_chat(True)):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["/"])
     def search_contacts(self) -> None:
@@ -1484,7 +1485,7 @@ class Controller:
         self.model.chats.found_chats = chat_ids
 
         if self.model.set_current_chat_by_id(chat_id):
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["f"])
     @bind(msg_handler, ["f"])
@@ -1536,11 +1537,7 @@ class Controller:
             if chat.get("unread_reaction_count"):
                 self.tg.read_all_chat_reactions(chat["id"])
         self.jump_to_unread()
-        self.in_msgs = True
-        try:
-            rc = self.handle(msg_handler, self.msgs_chat_size(), first)
-        finally:
-            self.in_msgs = False
+        rc = self.handle(msg_handler, self.msgs_chat_size(), first)
         if rc == "QUIT":
             return rc
         self.chat_size = 0.5
@@ -1551,17 +1548,27 @@ class Controller:
         if not config.OPEN_AT_UNREAD or self.model.current_chat >= len(chats):
             return
         chat = chats[self.model.current_chat]
-        if not chat.get("unread_count"):
+        if not chat.get("unread_count") or self.model.is_playing(chat["id"]):
             return
-        if self.model.jump_to_unread(chat):
+        if chat["id"] in self.unread_loading or self.model.jump_to_loaded_unread(chat):
             return
-        if self.model.is_playing(chat["id"]):
-            return self.present_error("Stop the player to jump to the first unread msg")
-        return self.present_error("Can't load the first unread msg")
+        self.unread_loading.add(chat["id"])
+        Thread(target=self._load_unread, args=(chat,), daemon=True).start()
+
+    def _load_unread(self, chat: dict[str, Any]) -> None:
+        try:
+            time.sleep(UNREAD_DELAY)
+            if chat["id"] != self.model.current_chat_id:
+                return
+            if self.model.load_unread(chat):
+                self.render_msgs()
+            elif chat["id"] == self.model.current_chat_id:
+                self.present_error("Can't load the first unread msg")
+        finally:
+            self.unread_loading.discard(chat["id"])
 
     def show_chat(self) -> None:
-        if self.in_msgs:
-            self.jump_to_unread()
+        self.jump_to_unread()
         self.render()
 
     @bind(chat_handler, ["<Mouse>"])
@@ -1578,7 +1585,7 @@ class Controller:
     @bind(chat_handler, ["g"])
     def top_chat(self) -> None:
         if self.model.first_chat():
-            self.render()
+            self.show_chat()
 
     @bind(chat_handler, ["j", "<Down>", "^N"], repeat_factor=True)
     @bind(msg_handler, ["]"])

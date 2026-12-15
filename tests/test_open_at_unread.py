@@ -44,83 +44,88 @@ class FirstUnreadTest(unittest.TestCase):
         found = [self.make(i) for i in ids if i not in self.missing]
         return found[: self.page]
 
+    def jump(self) -> bool:
+        if self.model.jump_to_loaded_unread(self.chat):
+            return True
+        return self.model.load_unread(self.chat)
+
     def selected(self) -> int:
         return self.model.msgs.msg_ids[7][self.model.msgs.current_msgs[7]]
 
     def test_loads_history_around_the_read_mark(self) -> None:
-        self.assertTrue(self.model.jump_to_unread(self.chat))
+        self.assertTrue(self.jump())
         self.assertEqual(self.selected(), 901)
         self.assertIn(7, self.model.detached)
 
     def test_loaded_history_is_a_plain_jump(self) -> None:
         self.chat["last_read_inbox_message_id"] = 998
-        self.assertTrue(self.model.jump_to_unread(self.chat))
+        self.assertTrue(self.jump())
         self.assertEqual(self.selected(), 999)
         self.history.assert_not_called()
 
     def test_deleted_last_read_msg(self) -> None:
         self.missing = {900, 901}
-        self.assertTrue(self.model.jump_to_unread(self.chat))
+        self.assertTrue(self.jump())
         self.assertEqual(self.selected(), 902)
 
     def test_never_read_chat_opens_at_its_start(self) -> None:
         self.chat["last_read_inbox_message_id"] = 0
         self.missing = set(range(1, 10))
-        self.assertTrue(self.model.jump_to_unread(self.chat))
+        self.assertTrue(self.jump())
         self.assertEqual(self.selected(), 10)
 
     def test_short_page_loads_older_down_to_the_mark(self) -> None:
         self.page = 11
-        self.assertTrue(self.model.jump_to_unread(self.chat))
+        self.assertTrue(self.jump())
         self.assertEqual(self.selected(), 901)
 
     def test_history_starting_after_the_mark(self) -> None:
         self.missing = set(range(1, 911))
-        self.assertTrue(self.model.jump_to_unread(self.chat))
+        self.assertTrue(self.jump())
         self.assertEqual(self.selected(), 911)
 
     def test_unreached_mark_keeps_the_newest(self) -> None:
         self.page = 3
-        self.assertFalse(self.model.jump_to_unread(self.chat))
+        self.assertFalse(self.jump())
         self.assertEqual(self.selected(), 1000)
 
     def test_last_allowed_page_reaches_the_mark(self) -> None:
         first = [self.make(905)]
         older = [[self.make(i)] for i in range(904, 899, -1)]
         self.history.side_effect = [first, *older]
-        self.assertTrue(self.model.jump_to_unread(self.chat))
+        self.assertTrue(self.jump())
         self.assertEqual(self.selected(), 901)
 
     def test_page_without_older_msgs_is_not_the_start(self) -> None:
         first = [self.make(i) for i in range(925, 914, -1)]
         self.history.side_effect = [first, *[[self.make(915)]] * 9]
-        self.assertFalse(self.model.jump_to_unread(self.chat))
+        self.assertFalse(self.jump())
         self.assertEqual(self.selected(), 1000)
 
     def test_failed_older_page_keeps_the_newest(self) -> None:
         first = [self.make(i) for i in range(925, 914, -1)]
         self.history.side_effect = [first, TimeoutError]
-        self.assertFalse(self.model.jump_to_unread(self.chat))
+        self.assertFalse(self.jump())
         self.assertEqual(self.selected(), 1000)
 
     def test_skips_my_own_msgs(self) -> None:
         self.outgoing = {901}
-        self.assertTrue(self.model.jump_to_unread(self.chat))
+        self.assertTrue(self.jump())
         self.assertEqual(self.selected(), 902)
 
     def test_jump_itself_reads_nothing(self) -> None:
-        self.model.jump_to_unread(self.chat)
+        self.jump()
         self.tg.view_messages.assert_not_called()
 
     def test_failed_load_keeps_the_newest(self) -> None:
         for error in (TimeoutError, RuntimeError):
             self.history.side_effect = error
-            self.assertFalse(self.model.jump_to_unread(self.chat))
+            self.assertFalse(self.jump())
             self.assertEqual(self.selected(), 1000)
 
     def test_playing_chat_keeps_its_msgs(self) -> None:
         self.model.playing = (7, 999)
-        self.assertFalse(self.model.jump_to_unread(self.chat))
+        self.assertFalse(self.jump())
         self.assertEqual(self.selected(), 1000)
 
 
@@ -129,79 +134,107 @@ class OpenChatTest(unittest.TestCase):
         self.chat = {"id": 7, "unread_count": 3, "last_read_inbox_message_id": 900}
         self.model, self.view = MagicMock(), MagicMock()
         self.ctrl = make_controller(model=self.model, view=self.view)
+        self.ctrl.unread_loading = set()
         self.model.chats.chats = [self.chat]
         self.model.current_chat = 0
-        self.jump = self.model.jump_to_unread
+        self.model.current_chat_id = 7
+        self.model.is_playing.return_value = False
+        self.model.jump_to_loaded_unread.return_value = False
+        thread = patch.object(controllers, "Thread")
+        self.thread = thread.start()
+        self.addCleanup(thread.stop)
+        delay = patch.object(controllers, "UNREAD_DELAY", 0)
+        delay.start()
+        self.addCleanup(delay.stop)
+        self.render = MagicMock()
+        self.error = MagicMock()
+        self.ctrl.render_msgs = self.render
+        self.ctrl.present_error = self.error
 
-    def open(self, keys: tuple[str, ...] = ()) -> None:
-        def handle(*_: Any) -> str:
-            self.jump.reset_mock()
-            for key in keys:
-                controllers.msg_handler[key](self.ctrl, 1)
-            return "BACK"
-
+    def open(self) -> None:
         with (
-            patch.object(Controller, "handle", side_effect=handle if keys else None),
+            patch.object(Controller, "handle"),
             patch.object(Controller, "msgs_chat_size", return_value=0.2),
-            patch.object(Controller, "pick_chat", return_value=7),
         ):
             self.ctrl.handle_msgs()
+
+    def run_load(self) -> None:
+        kwargs = self.thread.call_args.kwargs
+        kwargs["target"](*kwargs["args"])
 
     @patch("tg.config.OPEN_AT_UNREAD", False)
     def test_setting_off(self) -> None:
         self.open()
-        self.jump.assert_not_called()
+        self.model.jump_to_loaded_unread.assert_not_called()
+        self.thread.assert_not_called()
 
     @patch("tg.config.OPEN_AT_UNREAD", True)
-    def test_opening_jumps_to_unread(self) -> None:
+    def test_loaded_unread_jumps_at_once(self) -> None:
+        self.model.jump_to_loaded_unread.return_value = True
         self.open()
-        self.jump.assert_called_once_with(self.chat)
+        self.model.jump_to_loaded_unread.assert_called_once_with(self.chat)
+        self.thread.assert_not_called()
 
     @patch("tg.config.OPEN_AT_UNREAD", True)
-    def test_nothing_unread(self) -> None:
+    def test_loads_in_the_background(self) -> None:
+        self.model.load_unread.return_value = True
+        self.open()
+        self.model.load_unread.assert_not_called()
+        self.run_load()
+        self.model.load_unread.assert_called_once_with(self.chat)
+        self.render.assert_called_once_with()
+        self.assertEqual(self.ctrl.unread_loading, set())
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_one_load_per_chat_at_a_time(self) -> None:
+        self.open()
+        self.open()
+        self.thread.assert_called_once()
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_skips_a_chat_left_before_loading(self) -> None:
+        self.open()
+        self.model.current_chat_id = 8
+        self.run_load()
+        self.model.load_unread.assert_not_called()
+        self.error.assert_not_called()
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_failed_load_is_reported(self) -> None:
+        self.model.load_unread.return_value = False
+        self.open()
+        self.run_load()
+        self.error.assert_called_once_with("Can't load the first unread msg")
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_nothing_unread_or_playing(self) -> None:
         self.chat["unread_count"] = 0
         self.open()
-        self.jump.assert_not_called()
-
-    @patch("tg.config.OPEN_AT_UNREAD", True)
-    def test_never_read_chat_jumps_too(self) -> None:
-        self.chat["last_read_inbox_message_id"] = 0
+        self.chat["unread_count"] = 3
+        self.model.is_playing.return_value = True
         self.open()
-        self.jump.assert_called_once_with(self.chat)
+        self.model.jump_to_loaded_unread.assert_not_called()
+        self.thread.assert_not_called()
 
     @patch("tg.config.OPEN_AT_UNREAD", True)
-    def test_failed_jump_is_reported(self) -> None:
-        self.jump.return_value = False
-        for playing, text in (
-            (False, "Can't load the first unread msg"),
-            (True, "Stop the player to jump to the first unread msg"),
-        ):
-            self.model.is_playing.return_value = playing
-            with (
-                self.subTest(playing=playing),
-                patch.object(Controller, "present_error") as error,
-            ):
-                self.open()
-                error.assert_called_once_with(text)
-
-    @patch("tg.config.OPEN_AT_UNREAD", True)
-    def test_switching_chats_in_the_msgs_pane_jumps_too(self) -> None:
+    def test_every_chat_switch_jumps(self) -> None:
         self.model.chats_top = 0
         self.view.mouse = (0, 0)
         self.view.chats.slot_at.return_value = 1
-        for key in ("]", "[", "f", "<Mouse>"):
-            with self.subTest(key):
-                self.open((key,))
-                self.jump.assert_called_once_with(self.chat)
-
-    @patch("tg.config.OPEN_AT_UNREAD", True)
-    def test_moving_in_the_chat_list_does_not_jump(self) -> None:
-        self.open()
-        self.jump.reset_mock()
-        with patch.object(Controller, "pick_chat", return_value=7):
-            for key in ("j", "k", "f"):
-                controllers.chat_handler[key](self.ctrl, 1)
-        self.jump.assert_not_called()
+        self.model.chats.next_found_chat.return_value = 7
+        handlers = [
+            (controllers.chat_handler, key) for key in ("j", "k", "g", "n", "N", "f")
+        ] + [(controllers.msg_handler, key) for key in ("]", "[", "<Mouse>")]
+        for handler, key in handlers:
+            with (
+                self.subTest(key),
+                patch.object(Controller, "pick_chat", return_value=7),
+                patch.object(Controller, "render"),
+            ):
+                self.model.jump_to_loaded_unread.reset_mock()
+                self.ctrl.unread_loading.clear()
+                handler[key](self.ctrl, 1)
+                self.model.jump_to_loaded_unread.assert_called_once_with(self.chat)
 
 
 if __name__ == "__main__":

@@ -282,7 +282,7 @@ MSG_SCROLL = "smooth"
 UNREAD_LABEL = "Unread"
 UNREAD_COLOR = None
 
-# open a chat at its first unread msg instead of the newest one; moving to a msg
+# show and open a chat at its first unread msg instead of the newest one; moving to a msg
 # reads it and all msgs above it, and sending a msg reads the whole chat
 OPEN_AT_UNREAD = False
 

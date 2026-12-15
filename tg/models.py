@@ -131,13 +131,17 @@ class Model:
             return False
         return self._show_window(chat_id, msgs, msg_id)
 
-    def jump_to_unread(self, chat: dict[str, Any]) -> bool:
+    def jump_to_loaded_unread(self, chat: dict[str, Any]) -> bool:
         chat_id, mark = chat["id"], chat["last_read_inbox_message_id"]
         with self.msgs.lock:
             ids = self.msgs.msg_ids[chat_id]
             loaded = self.msgs.msgs[chat_id].values()
             if ids and ids[-1] <= mark and (first := first_unread(loaded, mark)):
                 return self.msgs.jump_to_msg_by_id(chat_id, first)
+        return False
+
+    def load_unread(self, chat: dict[str, Any]) -> bool:
+        chat_id, mark = chat["id"], chat["last_read_inbox_message_id"]
         msgs = self._load_from_mark(chat_id, mark)
         first = first_unread(msgs, mark)
         return first is not None and self._show_window(chat_id, msgs, first)
@@ -148,6 +152,8 @@ class Model:
         # the mark is 0 in a chat that was never read, but TDLib takes 0 as the newest msg
         msgs = self._load_window(chat_id, mark or 1, UNREAD_TIMEOUT) or []
         for _ in range(UNREAD_PAGES):
+            if chat_id != self.current_chat_id:
+                return []
             if not msgs or msgs[-1]["id"] <= mark:
                 return msgs
             oldest = msgs[-1]["id"]
