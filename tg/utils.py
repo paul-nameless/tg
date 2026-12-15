@@ -155,6 +155,7 @@ def setup_log() -> None:
     logging.getLogger().setLevel(config.LOG_LEVEL)
     for name in ("telegram.client", "telegram.utils", "telegram.worker"):
         logging.getLogger(name).setLevel(max(logging.INFO, logging.getLogger().level))
+    logging.raiseExceptions = False
     sys.stderr = LogWriter(log.error)
     logging.captureWarnings(True)
 
@@ -322,10 +323,14 @@ def notify(
 
 
 def run_quietly(
-    args: str | list[str], name: str, text: str | None = None, shell: bool = False
+    args: str | list[str],
+    name: str,
+    text: str | None = None,
+    shell: bool = False,
+    detach: bool = True,
 ) -> None:
-    with tempfile.TemporaryFile("w+", errors="replace") as err:
-        try:
+    try:
+        with tempfile.TemporaryFile("w+", errors="replace") as err:
             proc = subprocess.run(
                 args,
                 input=text,
@@ -334,15 +339,14 @@ def run_quietly(
                 stderr=err,
                 text=True,
                 shell=shell,
-                start_new_session=True,
+                start_new_session=detach,
                 check=False,
             )
-        except (OSError, ValueError, subprocess.SubprocessError):
-            log.warning("%s failed", name, exc_info=True)
-            return
-        if proc.returncode:
-            err.seek(0)
-            log.warning("%s failed: %s", name, err.read().strip())
+            if proc.returncode:
+                err.seek(0)
+                log.warning("%s failed: %s", name, err.read(2000).strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        log.warning("%s failed", name, exc_info=True)
 
 
 def fill_title(fmt: str, **fields: Any) -> str:
@@ -550,7 +554,7 @@ def wrap_spans(spans: list[Span], width: int) -> list[list[Span]]:
 
 
 def copy_to_clipboard(text: str) -> None:
-    run_quietly(config.COPY_CMD, "COPY_CMD", text=text, shell=True)
+    run_quietly(config.COPY_CMD, "COPY_CMD", text=text, shell=True, detach=False)
 
 
 MOUSE_ON = False
