@@ -361,7 +361,11 @@ class Model:
             if chat_id in self.detached and msg.get("is_outgoing"):
                 self.reattach(chat_id)
             if chat_id in self.detached:
-                if chat_id in self.unread_windows and chat_id != self.shown_chat:
+                if (
+                    chat_id in self.unread_windows
+                    and chat_id != self.shown_chat
+                    and chat_id not in self.loading
+                ):
                     return
                 self.held[chat_id][msg["id"]] = msg
                 return
