@@ -212,13 +212,9 @@ class Controller:
         info = self.model.get_chat_info(chat)
         text = "\n".join(f"{k}: {v}" for k, v in info.items() if v)
         if members := self.members(chat):
-            shown = "\n".join(
-                f"  {name} {handle}".rstrip()
-                for _, name, handle in members[:INFO_MEMBERS]
-            )
-            more = len(members) - INFO_MEMBERS
-            text += f"\nMembers:\n{shown}" + (
-                f"\n  and {more} more" if more > 0 else ""
+            shown = members[:INFO_MEMBERS]
+            text += "\nMembers:\n" + "\n".join(
+                f"  {name} {handle}".rstrip() for _, name, handle in shown
             )
 
         with suspend(self.view) as s:
@@ -762,7 +758,7 @@ class Controller:
         for user_id in self.model.group_members(chat):
             user = self.model.users.get_user(user_id)
             name = " ".join(
-                filter(None, (user.get("first_name"), user.get("last_name")))
+                f"{user.get('first_name', '')} {user.get('last_name', '')}".split()
             )
             handle = username(user)
             if name or handle:
@@ -776,7 +772,6 @@ class Controller:
             for user_id, name, handle in self.members(chat)
         ]
         if not rows:
-            self.present_info("Can't list the members of this chat")
             return ""
         with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
             src.write("\n".join(rows))

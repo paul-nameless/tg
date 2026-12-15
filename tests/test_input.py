@@ -306,9 +306,7 @@ class TypeMsgTest(unittest.TestCase):
 
     def test_pick_member_without_members(self) -> None:
         self.model.group_members.return_value = []
-        with patch.object(self.ctrl, "present_info") as info:
-            self.assertEqual(self.pick_member("5\tBob\t@bob\n"), "")
-        info.assert_called_once_with("Can't list the members of this chat")
+        self.assertEqual(self.pick_member("5\tBob\t@bob\n"), "")
 
     def test_member_picker_only_in_groups(self) -> None:
         self.type_msg("hi")

@@ -32,6 +32,11 @@ class AddMentionsTest(unittest.TestCase):
             ],
         )
 
+    def test_links_the_whole_word(self) -> None:
+        text: dict[str, Any] = {"@type": "formattedText", "text": "Also ask Al"}
+        add_mentions(text, {"Al": 5})
+        self.assertEqual(text["entities"][0]["offset"], 9)
+
     def test_plain_text_without_entities(self) -> None:
         text: dict[str, Any] = {"@type": "formattedText", "text": "Bob"}
         add_mentions(text, {"Bob": 5})
@@ -41,6 +46,7 @@ class AddMentionsTest(unittest.TestCase):
 class EscapeUsernamesTest(unittest.TestCase):
     def test_escapes_underscores_only_in_usernames(self) -> None:
         self.assertEqual(escape_usernames("@a_b hi @c_d x_y"), "@a\\_b hi @c\\_d x_y")
+        self.assertEqual(escape_usernames("_see @bob_"), "_see @bob_")
 
 
 class ChatInfoMembersTest(unittest.TestCase):
@@ -61,8 +67,7 @@ class ChatInfoMembersTest(unittest.TestCase):
             ctrl.show_chat_info()
         text = shown.run_with_input.call_args[0][1]
         self.assertIn("Members:\n  U2 @bob\n  U3\n", text)
-        self.assertIn("  U51\n  and 8 more", text)
-        self.assertNotIn("U52", text)
+        self.assertTrue(text.endswith("  U51"))
 
 
 class GroupMembersTest(unittest.TestCase):

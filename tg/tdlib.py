@@ -752,15 +752,18 @@ def is_muted(chat: dict[str, Any], scope_muted: Callable[[str], bool]) -> bool:
 
 
 def escape_usernames(text: str) -> str:
-    return re.sub(r"@\w+", lambda m: m.group().replace("_", "\\_"), text)
+    return re.sub(
+        r"@[A-Za-z0-9_]*[A-Za-z0-9]", lambda m: m.group().replace("_", "\\_"), text
+    )
 
 
 def add_mentions(formatted_text: dict[str, Any], mentions: dict[str, int]) -> None:
     text = formatted_text["text"]
     for name, user_id in mentions.items():
-        start = text.find(name)
-        if start < 0:
+        found = re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)
+        if not found:
             continue
+        start = found.start()
         formatted_text.setdefault("entities", []).append(
             {
                 "@type": "textEntity",
