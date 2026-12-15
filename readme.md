@@ -111,6 +111,7 @@ tg search "invoice" --chat me    # search messages
 tg download @alice 12345 --out ~/Downloads
 tg mark-read @alice
 tg send @alice "on my way"       # disabled unless CLI_SEND = True
+tg send me --file a.pdf "Q3"     # sends a file with a caption
 tg watch --count 1 --timeout 600  # wait for the next new message
 tg whoami
 tg help                          # all commands; tg <command> -h for flags
@@ -118,6 +119,7 @@ tg help                          # all commands; tg <command> -h for flags
 
 - Commands use the same session as the TUI, so close the TUI first (they exit with code 6 while it runs). Log in once with `tg login` or by starting the TUI.
 - Reading never marks messages as read. Sending is off by default; enable it in `conf.py` with `CLI_SEND = True`, and optionally limit it with `CLI_SEND_ALLOWLIST = ["@alice", 12345]`.
+- `send --file` sends photos, videos, music and voice msgs (`.ogg`) the way Telegram shows them, anything else as a file; `--as-file` sends the original file as is. The text becomes the caption. A `pending` result means delivery is not confirmed; check the chat rather than resending.
 - `TG_API_ID` and `TG_API_HASH` env vars override `API_ID`/`API_HASH`.
 
 

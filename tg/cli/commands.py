@@ -5,11 +5,12 @@ import queue
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, TypeVar
 
 from tg import config, utils
 from tg.cli import render
@@ -19,10 +20,20 @@ from tg.cli.session import (
     EXIT_TIMEOUT,
     EXIT_USAGE,
     CliError,
+    RequestTimeout,
     Session,
 )
 from tg.msg import MsgProxy
-from tg.tdlib import ChatType, get_chat_type, is_muted
+from tg.tdlib import (
+    ChatType,
+    animation_message_content,
+    audio_message_content,
+    document_message_content,
+    get_chat_type,
+    is_muted,
+    photo_message_content,
+    video_message_content,
+)
 
 Output = tuple[dict[str, Any], list[str]]
 
@@ -34,6 +45,8 @@ MAX_HISTORY_REQUESTS = 30
 DOWNLOAD_TIMEOUT = 600.0
 UPDATE_TIMEOUT = 10.0
 SEND_TIMEOUT = 30.0
+UPLOAD_TIMEOUT = 600.0
+MAX_PHOTO = 10 * 1024 * 1024
 
 MEDIA_TYPES = {
     "messagePhoto": "photo",
@@ -544,44 +557,116 @@ def send(ctx: Ctx, args: argparse.Namespace) -> Output:
     ensure_send_enabled()
     chat = ctx.resolve(args.chat, strict=True)
     send_allowed(ctx, chat)
-    text = sys.stdin.read() if args.text == "-" else args.text
+    text = sys.stdin.read() if args.text == "-" else args.text or ""
     text = text.rstrip("\n")
-    if not text.strip():
-        raise CliError("empty message", EXIT_USAGE)
+    if args.as_file and args.file is None:
+        raise CliError("--as-file needs --file", EXIT_USAGE)
+    if args.file == "":
+        raise CliError("empty --file path", EXIT_USAGE)
+    if args.file is None:
+        if not text.strip():
+            raise CliError("empty message", EXIT_USAGE)
+        content = {
+            "@type": "inputMessageText",
+            "text": {"@type": "formattedText", "text": text},
+        }
+        return _send_content(ctx, chat, content, args.reply_to)
 
+    path = os.path.abspath(os.path.expanduser(args.file))
+    if not os.path.isfile(path) or not os.access(path, os.R_OK):
+        raise CliError(f"not a readable regular file: {render.quote(path)}", EXIT_USAGE)
+    content = file_content(path, args.as_file)
+    if text.strip():
+        content["caption"] = {"@type": "formattedText", "text": text}
+    return _send_content(ctx, chat, content, args.reply_to)
+
+
+MEDIA_KINDS = {
+    **dict.fromkeys(("jpg", "jpeg", "png", "webp"), "photo"),
+    "gif": "animation",
+    **dict.fromkeys(("mp4", "m4v", "mov"), "video"),
+    **dict.fromkeys(("mp3", "m4a", "flac", "ogg", "oga", "opus"), "audio"),
+}
+
+
+def file_content(path: str, as_file: bool) -> dict[str, Any]:
+    ext = os.path.splitext(path)[1].lower().lstrip(".")
+    kind = "" if as_file else MEDIA_KINDS.get(ext, "")
+    if kind == "photo" and os.path.getsize(path) <= MAX_PHOTO:
+        return photo_message_content(path)
+    if kind == "animation":
+        return animation_message_content(path)
+    if kind == "audio":
+        return audio_message_content(path)
+    if kind == "video":
+        width, height = _probe(utils.get_video_resolution, path, (0, 0))
+        return video_message_content(
+            path, width, height, _probe(utils.get_duration, path, 0)
+        )
+    return document_message_content(path, force_document=True)
+
+
+T = TypeVar("T")
+
+
+def _probe(fun: Callable[[str], T], path: str, default: T) -> T:
+    try:
+        return fun(path)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return default
+
+
+def _send_content(
+    ctx: Ctx, chat: dict[str, Any], content: dict[str, Any], reply_to: int | None
+) -> Output:
     results: dict[int, dict[str, Any]] = {}
     done = threading.Condition()
 
     def on_result(update: dict[str, Any]) -> None:
+        if update["message"]["chat_id"] != chat["id"]:
+            return
         with done:
             results[update["old_message_id"]] = update
             done.notify_all()
 
+    last_progress = [time.monotonic()]
+
+    def on_file(update: dict[str, Any]) -> None:
+        if (update["file"].get("remote") or {}).get("is_uploading_active"):
+            with done:
+                last_progress[0] = time.monotonic()
+
     ctx.session.on("updateMessageSendSucceeded", on_result)
     ctx.session.on("updateMessageSendFailed", on_result)
+    ctx.session.on("updateFile", on_file)
 
     params: dict[str, Any] = {
         "chat_id": chat["id"],
-        "input_message_content": {
-            "@type": "inputMessageText",
-            "text": {"@type": "formattedText", "text": text},
-        },
+        "input_message_content": content,
     }
-    if args.reply_to:
+    if reply_to:
         params["reply_to"] = {
             "@type": "inputMessageReplyToMessage",
-            "message_id": args.reply_to,
+            "message_id": reply_to,
         }
-    temp_id = ctx.call("sendMessage", **params)["id"]
+    try:
+        temp_id = ctx.call("sendMessage", **params)["id"]
+    except RequestTimeout as e:
+        raise CliError(f"{e}; delivery unknown, check the chat before retrying") from e
+    deadline = time.monotonic() + UPLOAD_TIMEOUT
     with done:
-        done.wait_for(lambda: temp_id in results, timeout=SEND_TIMEOUT)
-    update = results.get(temp_id)
+        while temp_id not in results:
+            left = min(last_progress[0] + SEND_TIMEOUT, deadline) - time.monotonic()
+            if left <= 0:
+                break
+            done.wait(min(left, 1))
+        update = results.get(temp_id)
 
     title = chat.get("title", "")
     if update is None:
         data = {"status": "pending", "msg_id": temp_id, "chat_id": chat["id"]}
         line = render.kv(pending="yes", msg_id=temp_id, chat_id=chat["id"], title=title)
-        return data, [line, "note: queued, Telegram sends it later; do not resend"]
+        return data, [line, "note: queued, delivery not confirmed; do not resend"]
     if update["@type"] == "updateMessageSendFailed":
         error = update.get("error", {}).get("message", "unknown error")
         raise CliError(f"send failed: {error}")

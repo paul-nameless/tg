@@ -1,15 +1,24 @@
 import argparse
 import io
 import shlex
+import tempfile
 import unittest
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 from tg import cli, config
 from tg.cli import commands, render
 from tg.cli.commands import Ctx
-from tg.cli.session import EXIT_BUSY, EXIT_CHAT, EXIT_SEND, EXIT_USAGE, CliError
+from tg.cli.session import (
+    EXIT_BUSY,
+    EXIT_CHAT,
+    EXIT_SEND,
+    EXIT_USAGE,
+    CliError,
+    RequestTimeout,
+)
 
 WRITE_METHODS = {
     "viewMessages",
@@ -170,13 +179,24 @@ class FakeSession:
         if self.send_result == "ok":
             self.fire(
                 "updateMessageSendSucceeded",
-                {"old_message_id": 1, "message": {"id": 555}},
+                {"old_message_id": 1, "message": {"id": 555, "chat_id": chat_id}},
             )
         elif self.send_result == "fail":
             self.fire(
                 "updateMessageSendFailed",
-                {"old_message_id": 1, "error": {"message": "CHAT_WRITE_FORBIDDEN"}},
+                {
+                    "old_message_id": 1,
+                    "message": {"id": 1, "chat_id": chat_id},
+                    "error": {"message": "CHAT_WRITE_FORBIDDEN"},
+                },
             )
+        elif self.send_result == "other_chat":
+            self.fire(
+                "updateMessageSendSucceeded",
+                {"old_message_id": 1, "message": {"id": 555, "chat_id": chat_id + 1}},
+            )
+        elif self.send_result == "request_timeout":
+            raise RequestTimeout("sendMessage: no response in 30s")
         return {"id": 1}
 
     def viewMessages(
@@ -193,7 +213,7 @@ class FakeSession:
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
-    return cli.build_parser().parse_args(argv)
+    return cli.parse_args(cli.build_parser(), argv)
 
 
 def run(session: FakeSession, argv: list[str]) -> dict[str, Any]:
@@ -435,6 +455,125 @@ class SendTest(unittest.TestCase):
             self.send(True, [], ["1", "-"])
         params = self.session.log[-1][1]
         self.assertEqual(params["input_message_content"]["text"]["text"], "from stdin")
+
+
+class SendFileTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.session = FakeSession([make_chat(1, "Ann"), make_chat(2, "Bob")])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = tmp.name
+        self.file = Path(directory) / "file with spaces.jpg"
+        self.file.write_bytes(b"test file")
+        settings = patch.multiple(config, CLI_SEND=True, CLI_SEND_ALLOWLIST=[1])
+        settings.start()
+        self.addCleanup(settings.stop)
+        timeout = patch.object(commands, "SEND_TIMEOUT", 0)
+        timeout.start()
+        self.addCleanup(timeout.stop)
+
+    def send_file(self, *args: str) -> dict[str, Any]:
+        return run(self.session, ["send", "1", *args, "--file", str(self.file)])
+
+    def content(self) -> dict[str, Any]:
+        return self.session.log[-1][1]["input_message_content"]
+
+    def test_kind_follows_the_file_type(self) -> None:
+        for name, kind in [
+            ("song.mp3", "inputMessageAudio"),
+            ("clip.gif", "inputMessageAnimation"),
+            ("notes.txt", "inputMessageDocument"),
+            ("code.ts", "inputMessageDocument"),
+            ("movie.mkv", "inputMessageDocument"),
+            ("logo.svg", "inputMessageDocument"),
+        ]:
+            with self.subTest(name=name):
+                self.file = self.file.with_name(name)
+                self.file.write_bytes(b"test file")
+                self.send_file()
+                self.assertEqual(self.content()["@type"], kind)
+
+    def test_as_file_sends_the_original(self) -> None:
+        self.assertEqual(
+            self.send_file("--as-file"), {"status": "sent", "msg_id": 555, "chat_id": 1}
+        )
+        params = self.session.log[-1][1]
+        self.assertEqual(
+            params["input_message_content"],
+            {
+                "@type": "inputMessageDocument",
+                "document": {
+                    "@type": "inputDocument",
+                    "document": {"@type": "inputFileLocal", "path": str(self.file)},
+                    "disable_content_type_detection": True,
+                },
+            },
+        )
+
+    def test_photo_caption_and_reply(self) -> None:
+        self.send_file("a caption", "--reply-to", "42")
+        params = self.session.log[-1][1]
+        self.assertEqual(params["reply_to"]["message_id"], 42)
+        self.assertEqual(
+            params["input_message_content"],
+            {
+                "@type": "inputMessagePhoto",
+                "photo": {
+                    "@type": "inputPhoto",
+                    "photo": {"@type": "inputFileLocal", "path": str(self.file)},
+                },
+                "caption": {"@type": "formattedText", "text": "a caption"},
+            },
+        )
+
+    def test_bad_paths_do_not_send(self) -> None:
+        for path in [self.file.parent, self.file.with_suffix(".missing")]:
+            with self.subTest(path=path), self.assertRaises(CliError) as e:
+                run(self.session, ["send", "1", "--file", str(path)])
+            self.assertEqual(e.exception.code, EXIT_USAGE)
+        self.assertNotIn("sendMessage", self.session.methods())
+
+    def test_send_permission_and_exact_chat_are_required(self) -> None:
+        with patch.object(config, "CLI_SEND", False), self.assertRaises(CliError) as e:
+            self.send_file()
+        self.assertEqual(e.exception.code, EXIT_SEND)
+        with self.assertRaises(CliError) as e:
+            run(self.session, ["send", "2", "--file", str(self.file)])
+        self.assertEqual(e.exception.code, EXIT_SEND)
+        with self.assertRaises(CliError) as e:
+            run(self.session, ["send", "An", "--file", str(self.file)])
+        self.assertEqual(e.exception.code, EXIT_CHAT)
+        self.assertNotIn("sendMessage", self.session.methods())
+
+    def test_text_after_the_options(self) -> None:
+        run(self.session, ["send", "1", "--file", str(self.file), "Q3"])
+        self.assertEqual(self.content()["caption"]["text"], "Q3")
+        run(self.session, ["send", "1", "--reply-to", "5", "hi"])
+        self.assertEqual(self.content()["text"]["text"], "hi")
+
+    def test_as_file_needs_a_file(self) -> None:
+        with self.assertRaises(CliError) as e:
+            run(self.session, ["send", "1", "hi", "--as-file"])
+        self.assertEqual(e.exception.code, EXIT_USAGE)
+        with self.assertRaises(CliError) as e:
+            run(self.session, ["send", "1", "hi", "--file", ""])
+        self.assertEqual(e.exception.code, EXIT_USAGE)
+
+    def test_update_from_another_chat_is_not_delivery(self) -> None:
+        self.session.send_result = "other_chat"
+        self.assertEqual(
+            self.send_file(), {"status": "pending", "msg_id": 1, "chat_id": 1}
+        )
+        self.assertEqual(self.session.methods().count("sendMessage"), 1)
+
+    def test_failed_upload_and_initial_timeout(self) -> None:
+        self.session.send_result = "fail"
+        with self.assertRaisesRegex(CliError, "CHAT_WRITE_FORBIDDEN"):
+            self.send_file()
+        self.session.send_result = "request_timeout"
+        with self.assertRaisesRegex(CliError, "delivery unknown, check the chat"):
+            self.send_file()
+        self.assertEqual(self.session.methods().count("sendMessage"), 2)
 
 
 class MarkReadTest(unittest.TestCase):

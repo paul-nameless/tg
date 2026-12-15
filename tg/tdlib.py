@@ -82,6 +82,78 @@ class SecretChatState(Enum):
     secretChatStateClosed = "closed"
 
 
+def document_message_content(
+    file_path: str, *, force_document: bool = False
+) -> dict[str, Any]:
+    return {
+        "@type": "inputMessageDocument",
+        "document": {
+            "@type": "inputDocument",
+            "document": {"@type": "inputFileLocal", "path": file_path},
+            "disable_content_type_detection": force_document,
+        },
+    }
+
+
+def photo_message_content(file_path: str) -> dict[str, Any]:
+    return {
+        "@type": "inputMessagePhoto",
+        "photo": {
+            "@type": "inputPhoto",
+            "photo": {"@type": "inputFileLocal", "path": file_path},
+        },
+    }
+
+
+def audio_message_content(file_path: str) -> dict[str, Any]:
+    return {
+        "@type": "inputMessageAudio",
+        "audio": {
+            "@type": "inputAudio",
+            "audio": {"@type": "inputFileLocal", "path": file_path},
+        },
+    }
+
+
+def animation_message_content(file_path: str) -> dict[str, Any]:
+    return {
+        "@type": "inputMessageAnimation",
+        "animation": {
+            "@type": "inputAnimation",
+            "animation": {"@type": "inputFileLocal", "path": file_path},
+        },
+    }
+
+
+def video_message_content(
+    file_path: str, width: int, height: int, duration: int
+) -> dict[str, Any]:
+    return {
+        "@type": "inputMessageVideo",
+        "video": {
+            "@type": "inputVideo",
+            "video": {"@type": "inputFileLocal", "path": file_path},
+            "width": width,
+            "height": height,
+            "duration": duration,
+        },
+    }
+
+
+def voice_message_content(
+    file_path: str, duration: int, waveform: str
+) -> dict[str, Any]:
+    return {
+        "@type": "inputMessageVoiceNote",
+        "voice_note": {
+            "@type": "inputVoiceNote",
+            "voice_note": {"@type": "inputFileLocal", "path": file_path},
+            "duration": duration,
+            "waveform": waveform,
+        },
+    }
+
+
 class Tdlib(Telegram):
     unread_chat_count = 0
 
@@ -258,13 +330,7 @@ class Tdlib(Telegram):
         data = {
             "@type": "sendMessage",
             "chat_id": chat_id,
-            "input_message_content": {
-                "@type": "inputMessageDocument",
-                "document": {
-                    "@type": "inputDocument",
-                    "document": {"@type": "inputFileLocal", "path": file_path},
-                },
-            },
+            "input_message_content": document_message_content(file_path),
         }
         return self._send_data(data)
 
@@ -272,13 +338,7 @@ class Tdlib(Telegram):
         data = {
             "@type": "sendMessage",
             "chat_id": chat_id,
-            "input_message_content": {
-                "@type": "inputMessageAudio",
-                "audio": {
-                    "@type": "inputAudio",
-                    "audio": {"@type": "inputFileLocal", "path": file_path},
-                },
-            },
+            "input_message_content": audio_message_content(file_path),
         }
         return self._send_data(data)
 
@@ -286,13 +346,7 @@ class Tdlib(Telegram):
         data = {
             "@type": "sendMessage",
             "chat_id": chat_id,
-            "input_message_content": {
-                "@type": "inputMessageAnimation",
-                "animation": {
-                    "@type": "inputAnimation",
-                    "animation": {"@type": "inputFileLocal", "path": file_path},
-                },
-            },
+            "input_message_content": animation_message_content(file_path),
         }
         return self._send_data(data)
 
@@ -300,13 +354,7 @@ class Tdlib(Telegram):
         data = {
             "@type": "sendMessage",
             "chat_id": chat_id,
-            "input_message_content": {
-                "@type": "inputMessagePhoto",
-                "photo": {
-                    "@type": "inputPhoto",
-                    "photo": {"@type": "inputFileLocal", "path": file_path},
-                },
-            },
+            "input_message_content": photo_message_content(file_path),
         }
         return self._send_data(data)
 
@@ -321,16 +369,9 @@ class Tdlib(Telegram):
         data = {
             "@type": "sendMessage",
             "chat_id": chat_id,
-            "input_message_content": {
-                "@type": "inputMessageVideo",
-                "video": {
-                    "@type": "inputVideo",
-                    "video": {"@type": "inputFileLocal", "path": file_path},
-                    "width": width,
-                    "height": height,
-                    "duration": duration,
-                },
-            },
+            "input_message_content": video_message_content(
+                file_path, width, height, duration
+            ),
         }
         return self._send_data(data)
 
@@ -340,15 +381,9 @@ class Tdlib(Telegram):
         data = {
             "@type": "sendMessage",
             "chat_id": chat_id,
-            "input_message_content": {
-                "@type": "inputMessageVoiceNote",
-                "voice_note": {
-                    "@type": "inputVoiceNote",
-                    "voice_note": {"@type": "inputFileLocal", "path": file_path},
-                    "duration": duration,
-                    "waveform": waveform,
-                },
-            },
+            "input_message_content": voice_message_content(
+                file_path, duration, waveform
+            ),
         }
         return self._send_data(data)
 
