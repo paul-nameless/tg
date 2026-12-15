@@ -168,16 +168,17 @@ class FirstUnreadTest(unittest.TestCase):
             ctrl.read_msgs()
         self.assertEqual(self.model.msgs.current_msgs[7], 0)
 
-    def test_keeps_a_place_above_the_read_mark(self) -> None:
-        self.load([1000, 999, 998, 900, 899])
-        self.model.msgs.current_msgs[7] = 4
-        self.assertTrue(self.model.above_read_mark(self.chat))
-        self.model.msgs.current_msgs[7] = 3
-        self.assertFalse(self.model.above_read_mark(self.chat))
+    def test_only_the_newest_msg_jumps_again(self) -> None:
+        self.assertFalse(self.model.scrolled_back(7))
+        self.model.add_new_msg(7, self.make(1001))
+        self.assertFalse(self.model.scrolled_back(7))
+        self.model.msgs.current_msgs[7] = 2
+        self.assertTrue(self.model.scrolled_back(7))
         self.model.msgs.current_msgs[7] = 0
-        self.assertFalse(self.model.above_read_mark(self.chat))
+        self.model.detached.add(7)
+        self.assertTrue(self.model.scrolled_back(7))
         self.model.msgs.msg_ids[7] = []
-        self.assertFalse(self.model.above_read_mark(self.chat))
+        self.assertFalse(self.model.scrolled_back(7))
 
 
 class OpenChatTest(unittest.TestCase):
@@ -191,7 +192,7 @@ class OpenChatTest(unittest.TestCase):
         self.model.current_chat_id = 7
         self.model.is_playing.return_value = False
         self.model.jump_to_loaded_unread.return_value = False
-        self.model.above_read_mark.return_value = False
+        self.model.scrolled_back.return_value = False
         thread = patch.object(controllers, "Thread")
         self.thread = thread.start()
         self.addCleanup(thread.stop)
@@ -222,7 +223,7 @@ class OpenChatTest(unittest.TestCase):
 
     @patch("tg.config.OPEN_AT_UNREAD", True)
     def test_scrolled_up_keeps_its_place(self) -> None:
-        self.model.above_read_mark.return_value = True
+        self.model.scrolled_back.return_value = True
         self.open()
         self.model.jump_to_loaded_unread.assert_not_called()
         self.thread.assert_not_called()
