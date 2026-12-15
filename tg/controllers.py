@@ -151,7 +151,6 @@ class Controller:
     def __init__(self, model: Model, view: View, tg: Tdlib) -> None:
         self.model = model
         self.view = view
-        # signal handlers call put, with Queue that can deadlock on its lock
         self.queue: SimpleQueue = SimpleQueue()
         self.is_running = True
         self.tg = tg

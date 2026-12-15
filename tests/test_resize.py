@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 from tg.controllers import Controller
 
 queue = Controller(MagicMock(), MagicMock(), MagicMock()).queue
-left = 2000
+left = 200
 
 def on_signal(*_):
     global left
