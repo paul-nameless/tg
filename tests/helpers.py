@@ -30,6 +30,7 @@ def make_controller(**attrs: Any) -> Controller:
         "loading_saved": False,
         "unread_loading": set(),
         "unread_report": set(),
+        "mentions": {},
         "stream": MagicMock(),
         "playing_kind": None,
         "status_until": 0.0,

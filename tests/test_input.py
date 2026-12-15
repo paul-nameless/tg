@@ -218,6 +218,14 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(self.run_keys([*"a:", "\n"], pick_emoji=pick), "a:")
         self.assertEqual(self.run_keys([":", "\n"], pick_emoji=lambda: ":)"), ":)")
 
+    def test_at_after_space_picks_member(self) -> None:
+        def pick() -> str:
+            return "@bob "
+
+        self.assertEqual(self.run_keys([*"hi @", "\n"], pick_member=pick), "hi @bob ")
+        self.assertEqual(self.run_keys([*"a@", "\n"], pick_member=pick), "a@")
+        self.assertEqual(self.run_keys(["@", "\n"]), "@")
+
 
 def typed(text: str, user_id: int) -> dict[str, Any]:
     return text_msg(text, sender_id={"user_id": user_id})
@@ -231,14 +239,19 @@ class TypeMsgTest(unittest.TestCase):
             7: {2: typed("later", 1), 1: typed("mine", 1), 3: typed("x", 5)}
         }
         self.model.is_me.side_effect = lambda user_id: user_id == 1
+        self.model.chats.chats = [{"type": {"@type": "chatTypePrivate"}}]
+        self.model.current_chat = 0
         self.tg = mock.Mock()
         self.view = mock.Mock()
         self.ctrl = make_controller(model=self.model, tg=self.tg, view=self.view)
         self.history: list[str] = []
 
     def type_msg(self, result: str | None) -> str | None:
-        def get_input(prefix: str, editor: Editor, pick: Any) -> str | None:
+        def get_input(
+            prefix: str, editor: Editor, pick: Any, pick_member: Any
+        ) -> str | None:
             self.history = editor.history
+            self.pick_member = pick_member
             return result
 
         self.view.status.get_input.side_effect = get_input
@@ -267,6 +280,42 @@ class TypeMsgTest(unittest.TestCase):
         fake.return_value.__enter__.return_value.call.side_effect = call
         with patch.object(controllers, "suspend", fake):
             return self.ctrl.pick_emoji()
+
+    def pick_member(self, output: str) -> str:
+        def call(cmd: str) -> None:
+            with open(cmd.rsplit("> ", 1)[1], "w") as out:
+                out.write(output)
+
+        fake = mock.MagicMock()
+        fake.return_value.__enter__.return_value.call.side_effect = call
+        with patch.object(controllers, "suspend", fake):
+            return self.ctrl.pick_member()
+
+    def test_pick_member(self) -> None:
+        self.model.group_members.return_value = [5, 6]
+        self.model.users.get_user.side_effect = lambda user_id: {
+            5: {"first_name": "Bob", "usernames": {"active_usernames": ["bob"]}},
+            6: {"first_name": "Ann", "last_name": "Lee"},
+        }[user_id]
+        self.assertEqual(self.pick_member("5\tBob\t@bob\n"), "@bob ")
+        self.assertEqual(self.ctrl.mentions, {})
+        self.assertEqual(self.pick_member("6\tAnn Lee\t\n"), "Ann Lee ")
+        self.assertEqual(self.ctrl.mentions, {"Ann Lee": 6})
+        self.assertEqual(self.pick_member("an\n"), "@an")
+        self.assertEqual(self.pick_member(""), "")
+
+    def test_pick_member_without_members(self) -> None:
+        self.model.group_members.return_value = []
+        with patch.object(self.ctrl, "present_info") as info:
+            self.assertEqual(self.pick_member("5\tBob\t@bob\n"), "")
+        info.assert_called_once_with("Can't list the members of this chat")
+
+    def test_member_picker_only_in_groups(self) -> None:
+        self.type_msg("hi")
+        self.assertIsNone(self.pick_member)
+        self.model.chats.chats = [{"type": {"@type": "chatTypeBasicGroup"}}]
+        self.type_msg("hi")
+        self.assertEqual(self.pick_member, self.ctrl.pick_member)
 
     def test_pick_emoji(self) -> None:
         self.assertEqual(self.pick("\U0001f44d\tthumbs up sign\n"), "\U0001f44d")

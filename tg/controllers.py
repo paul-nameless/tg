@@ -30,7 +30,15 @@ from tg.player import (
     save_voice_speed,
 )
 from tg.stream import Stream
-from tg.tdlib import ChatAction, ChatType, Tdlib, get_chat_type, result_update
+from tg.tdlib import (
+    ChatAction,
+    ChatType,
+    Tdlib,
+    get_chat_type,
+    is_group,
+    result_update,
+    username,
+)
 from tg.utils import (
     copy_to_clipboard,
     entity_urls,
@@ -164,6 +172,7 @@ class Controller:
         self.loading_saved = False
         self.unread_loading: set[int] = set()
         self.unread_report: set[int] = set()
+        self.mentions: dict[str, int] = {}
         atexit.register(self.remember)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
@@ -675,7 +684,7 @@ class Controller:
         reply_to_msg = self.model.current_msg_id
         if msg := self.type_msg(chat_id):
             self.model.view_all_msgs()
-            self.tg.reply_message(chat_id, reply_to_msg, msg)
+            self.tg.reply_message(chat_id, reply_to_msg, msg, self.mentions)
             self.present_info("Message reply sent")
         else:
             self.present_info("Message reply wasn't sent")
@@ -712,7 +721,7 @@ class Controller:
             return
         sent = 0
         while msg := self.type_msg(chat_id, "» "):
-            self.model.send_message(text=msg)
+            self.model.send_message(msg, self.mentions)
             sent += 1
         self.present_info(f"Sent {sent} message(s)" if sent else "Message wasn't sent")
 
@@ -723,7 +732,7 @@ class Controller:
             self.present_info("Can't send msg in this chat")
             return
         if msg := self.type_msg(chat_id):
-            self.model.send_message(text=msg)
+            self.model.send_message(msg, self.mentions)
             self.present_info("Message sent")
         else:
             self.present_info("Message wasn't sent")
@@ -731,11 +740,46 @@ class Controller:
     def type_msg(self, chat_id: int, prefix: str = "❯ ") -> str | None:
         self.tg.send_chat_action(chat_id, ChatAction.chatActionTyping)
         editor = Editor(self.sent_texts(chat_id))
-        msg = self.view.status.get_input(prefix, editor, self.pick_emoji)
+        self.mentions = {}
+        chat = self.model.chats.chats[self.model.current_chat]
+        pick_member = self.pick_member if is_group(get_chat_type(chat) or "") else None
+        msg = self.view.status.get_input(prefix, editor, self.pick_emoji, pick_member)
         if msg := (msg or "").strip():
             return msg
         self.tg.send_chat_action(chat_id, ChatAction.chatActionCancel)
         return None
+
+    def pick_member(self) -> str:
+        chat = self.model.chats.chats[self.model.current_chat]
+        rows = []
+        for user_id in self.model.group_members(chat):
+            user = self.model.users.get_user(user_id)
+            name = " ".join(
+                filter(None, (user.get("first_name"), user.get("last_name")))
+            )
+            handle = username(user)
+            if name or handle:
+                rows.append(f"{user_id}\t{name}\t{'@' + handle if handle else ''}")
+        if not rows:
+            self.present_info("Can't list the members of this chat")
+            return ""
+        with NamedTemporaryFile("w") as src, NamedTemporaryFile("r") as out:
+            src.write("\n".join(rows))
+            src.flush()
+            with suspend(self.view) as s:
+                s.call(
+                    f"{config.FZF} --prompt '@ ' --delimiter '\t' --with-nth 2.."
+                    f" --bind {EMOJI_KEYS} < {src.name} > {out.name}"
+                )
+            picked = out.read().rstrip("\n")
+        user_id, tab, rest = picked.partition("\t")
+        if not tab:
+            return f"@{picked}" if picked else ""
+        name, _, handle = rest.partition("\t")
+        if handle:
+            return f"{handle} "
+        self.mentions[name] = int(user_id)
+        return f"{name} "
 
     def pick_emoji(self) -> str:
         rows = "\n".join(f"{emoji}\t{emoji_name(emoji)}" for emoji in emojis())

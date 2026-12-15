@@ -37,6 +37,7 @@ KEEP_MAX = 1000
 WINDOW = 50
 PINS_TIMEOUT = 5
 UNREAD_TIMEOUT = 5
+MEMBERS_TIMEOUT = 5
 UNREAD_PAGES = 5
 PINS_PAGES = 5
 
@@ -518,15 +519,33 @@ class Model:
         shown = self.chats.chats[self.chats_top : self.chats_top + page_size]
         return any(chat["id"] == chat_id for chat in shown)
 
-    def send_message(self, text: str) -> bool:
+    def send_message(self, text: str, mentions: dict[str, int] | None = None) -> bool:
         chat_id = self.chats.id_by_index(self.current_chat)
         if chat_id is None:
             return False
         # order is matter: this should be before send_message
         # otherwise it will view message that was sent
         self.view_all_msgs()
-        self.msgs.send_message(chat_id, text)
+        self.msgs.send_message(chat_id, text, mentions)
         return True
+
+    def group_members(self, chat: dict[str, Any]) -> list[int]:
+        chat_type = get_chat_type(chat)
+        if chat_type == ChatType.chatTypeBasicGroup:
+            result = self.tg.get_basic_group_full_info(chat["type"]["basic_group_id"])
+        elif chat_type == ChatType.chatTypeSupergroup:
+            result = self.tg.get_supergroup_members(chat["type"]["supergroup_id"])
+        else:
+            return []
+        result.wait(timeout=MEMBERS_TIMEOUT)
+        members = result_update(result).get("members") or []
+        return [
+            sender["user_id"]
+            for member in members
+            if (sender := member.get("member_id") or {}).get("@type")
+            == "messageSenderUser"
+            and not self.is_me(sender["user_id"])
+        ]
 
     def edit_message(self, text: str) -> bool:
         if chat_id := self.chats.id_by_index(self.current_chat):
@@ -1167,8 +1186,10 @@ class MsgModel:
             log.info(f"message has been sent: {result.update}")
             return True
 
-    def send_message(self, chat_id: int, text: str) -> None:
-        result = self.tg.send_message(chat_id, text)
+    def send_message(
+        self, chat_id: int, text: str, mentions: dict[str, int] | None = None
+    ) -> None:
+        result = self.tg.send_message(chat_id, text, mentions=mentions)
         result.wait()
         if result.error:
             log.info(f"send message error: {result.error_info}")

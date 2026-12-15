@@ -498,6 +498,7 @@ class StatusView:
         prefix: str = "",
         editor: Editor | None = None,
         pick_emoji: Callable[[], str] | None = None,
+        pick_member: Callable[[], str] | None = None,
     ) -> str | None:
         self.busy = True
         utils.mouse(False)
@@ -521,12 +522,9 @@ class StatusView:
                     break
                 if action == "cancel":
                     return None
-                if (
-                    key == ":"
-                    and pick_emoji
-                    and ed.text[: ed.pos - 1][-1:] in ("", " ")
-                ):
-                    self._insert_emoji(ed, pick_emoji)
+                pick = {":": pick_emoji, "@": pick_member}.get(str(key))
+                if pick and ed.text[: ed.pos - 1][-1:] in ("", " "):
+                    self._insert_picked(ed, pick)
         finally:
             self._wipe()
             curses.curs_set(0)
@@ -538,14 +536,14 @@ class StatusView:
 
         return ed.text
 
-    def _insert_emoji(self, ed: Editor, pick_emoji: Callable[[], str]) -> None:
-        emoji = pick_emoji()
+    def _insert_picked(self, ed: Editor, pick: Callable[[], str]) -> None:
+        picked = pick()
         utils.mouse(False)
         paste_mode(True)
         curses.curs_set(1)
-        if emoji:
+        if picked:
             ed.backspace()
-            ed.insert(emoji)
+            ed.insert(picked)
 
     def _input_key(self, key: str | int, ed: Editor) -> str | None:
         if key == curses.KEY_MOUSE:

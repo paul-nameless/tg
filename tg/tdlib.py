@@ -241,7 +241,11 @@ class Tdlib(Telegram):
         return self._send_data(data)
 
     def send_message(  # ty: ignore[incompatible-method-override]
-        self, chat_id: int, text: str, reply_to: int | None = None
+        self,
+        chat_id: int,
+        text: str,
+        reply_to: int | None = None,
+        mentions: dict[str, int] | None = None,
     ) -> AsyncResult:
         result = self.parse_text_entities(text)
         result.wait()
@@ -249,6 +253,7 @@ class Tdlib(Telegram):
             "@type": "formattedText",
             "text": text,
         }
+        add_mentions(formatted_text, mentions or {})
 
         data: dict[str, Any] = {
             "@type": "sendMessage",
@@ -318,9 +323,13 @@ class Tdlib(Telegram):
         return self._send_data(data)
 
     def reply_message(
-        self, chat_id: int, reply_to_message_id: int, text: str
+        self,
+        chat_id: int,
+        reply_to_message_id: int,
+        text: str,
+        mentions: dict[str, int] | None = None,
     ) -> AsyncResult:
-        return self.send_message(chat_id, text, reply_to_message_id)
+        return self.send_message(chat_id, text, reply_to_message_id, mentions)
 
     def search_contacts(self, target: str, limit: int = 10) -> AsyncResult:
         data = {"@type": "searchChats", "query": target, "limit": limit}
@@ -585,6 +594,18 @@ class Tdlib(Telegram):
         }
         return self._send_data(data)
 
+    def get_supergroup_members(
+        self, supergroup_id: int, limit: int = 200
+    ) -> AsyncResult:
+        data = {
+            "@type": "getSupergroupMembers",
+            "supergroup_id": supergroup_id,
+            "filter": {"@type": "supergroupMembersFilterRecent"},
+            "offset": 0,
+            "limit": limit,
+        }
+        return self._send_data(data)
+
     def get_supergroup_full_info(
         self,
         supergroup_id: int,
@@ -727,6 +748,22 @@ def is_muted(chat: dict[str, Any], scope_muted: Callable[[str], bool]) -> bool:
         return settings.get("mute_for", 0) > 0
     scope = notification_scope(chat)
     return scope is not None and scope_muted(scope)
+
+
+def add_mentions(formatted_text: dict[str, Any], mentions: dict[str, int]) -> None:
+    text = formatted_text["text"]
+    for name, user_id in mentions.items():
+        start = text.find(name)
+        if start < 0:
+            continue
+        formatted_text.setdefault("entities", []).append(
+            {
+                "@type": "textEntity",
+                "offset": len(text[:start].encode("utf-16-le")) // 2,
+                "length": len(name.encode("utf-16-le")) // 2,
+                "type": {"@type": "textEntityTypeMentionName", "user_id": user_id},
+            }
+        )
 
 
 def get_chat_type(chat: dict[str, Any]) -> ChatType | None:
