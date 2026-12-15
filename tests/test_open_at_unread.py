@@ -240,6 +240,10 @@ class OpenChatTest(unittest.TestCase):
         self.model.unread_windows = {7}
         self.open()
         self.model.reattach.assert_called_once_with(7)
+        self.model.reattach.reset_mock()
+        self.model.is_playing.return_value = True
+        self.open()
+        self.model.reattach.assert_not_called()
 
     @patch("tg.config.OPEN_AT_UNREAD", True)
     def test_opening_during_a_browse_load_reports_errors(self) -> None:

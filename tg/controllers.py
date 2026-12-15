@@ -1549,11 +1549,11 @@ class Controller:
         if not config.OPEN_AT_UNREAD or self.model.current_chat >= len(chats):
             return
         chat = chats[self.model.current_chat]
+        if self.model.is_playing(chat["id"]):
+            return
         if not chat.get("unread_count"):
             if chat["id"] in self.model.unread_windows:
                 self.model.reattach(chat["id"])
-            return
-        if self.model.is_playing(chat["id"]):
             return
         if chat["id"] in self.unread_loading:
             if report:

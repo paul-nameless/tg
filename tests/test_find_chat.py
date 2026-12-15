@@ -22,7 +22,6 @@ class FindChatTest(unittest.TestCase):
         model.users = MagicMock()
         model.users.get_me.return_value = {"id": 7}
         model.current_chat = current
-        model.unread_windows = set()
         render = MagicMock()
         controller = make_controller(model=model, render=render)
 
@@ -34,7 +33,10 @@ class FindChatTest(unittest.TestCase):
                 f.write(picked)
             return MagicMock(returncode=0 if picked else 130)
 
-        with patch("tg.controllers.suspend") as suspend:
+        with (
+            patch("tg.controllers.suspend") as suspend,
+            patch("tg.config.OPEN_AT_UNREAD", False),
+        ):
             suspend.return_value.__enter__.return_value.call.side_effect = run
             controller.find_chat()
         return controller, render
