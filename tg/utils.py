@@ -266,7 +266,7 @@ def is_no(resp: str) -> bool:
 
 def get_duration(file_path: str) -> int:
     cmd = ["ffprobe", "-v", "error", "-i", file_path, "-show_format"]
-    stdout = subprocess.check_output(cmd).decode().splitlines()
+    stdout = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode().splitlines()
     line = next((line for line in stdout if "duration" in line), None)
     if line:
         _, duration = line.split("=")
@@ -286,7 +286,7 @@ def get_video_resolution(file_path: str) -> tuple[int, int]:
         "default=noprint_wrappers=1",
         file_path,
     ]
-    lines = subprocess.check_output(cmd).decode().splitlines()
+    lines = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode().splitlines()
     info = {line.split("=")[0]: line.split("=")[1] for line in lines}
     return int(str(info.get("width"))), int(str(info.get("height")))
 
@@ -315,10 +315,26 @@ def notify(
         )
         for arg in shlex.split(cmd)
     ]
+    threading.Thread(target=_run_quietly, args=(args,), daemon=True).start()
+
+
+def _run_quietly(args: list[str]) -> None:
     try:
-        subprocess.Popen(args)
-    except OSError:
-        log.warning("Notification command failed: %s", cmd, exc_info=True)
+        proc = subprocess.run(
+            args,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            start_new_session=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        log.warning("Notification command failed: %s", args, exc_info=True)
+        return
+    if proc.returncode:
+        log.warning("Notification command failed: %s %s", args, proc.stderr.strip())
 
 
 def fill_title(fmt: str, **fields: Any) -> str:
@@ -526,7 +542,15 @@ def wrap_spans(spans: list[Span], width: int) -> list[list[Span]]:
 
 
 def copy_to_clipboard(text: str) -> None:
-    subprocess.run(config.COPY_CMD, text=True, input=text, shell=True, check=False)
+    subprocess.run(
+        config.COPY_CMD,
+        text=True,
+        input=text,
+        shell=True,
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 MOUSE_ON = False
