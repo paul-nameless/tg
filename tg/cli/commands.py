@@ -46,6 +46,7 @@ DOWNLOAD_TIMEOUT = 600.0
 UPDATE_TIMEOUT = 10.0
 SEND_TIMEOUT = 30.0
 UPLOAD_TIMEOUT = 600.0
+MAX_PHOTO = 10 * 1024 * 1024
 
 MEDIA_TYPES = {
     "messagePhoto": "photo",
@@ -591,7 +592,7 @@ MEDIA_KINDS = {
 def file_content(path: str, as_file: bool) -> dict[str, Any]:
     ext = os.path.splitext(path)[1].lower().lstrip(".")
     kind = "" if as_file else MEDIA_KINDS.get(ext, "")
-    if kind == "photo":
+    if kind == "photo" and os.path.getsize(path) <= MAX_PHOTO:
         return photo_message_content(path)
     if kind == "animation":
         return animation_message_content(path)
