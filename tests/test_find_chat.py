@@ -22,6 +22,7 @@ class FindChatTest(unittest.TestCase):
         model.users = MagicMock()
         model.users.get_me.return_value = {"id": 7}
         model.current_chat = current
+        model.unread_windows = set()
         render = MagicMock()
         controller = make_controller(model=model, render=render)
 

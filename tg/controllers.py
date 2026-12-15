@@ -164,6 +164,7 @@ class Controller:
         self.resume: dict[str, Any] | None = load_resume(SPEED_FILE)
         self.loading_saved = False
         self.unread_loading: set[int] = set()
+        self.unread_report: set[int] = set()
         atexit.register(self.remember)
         self.player.on_end = self.auto_next
         self.player.on_error = lambda title: self.present_error(f"Can't play {title}")
@@ -1548,9 +1549,17 @@ class Controller:
         if not config.OPEN_AT_UNREAD or self.model.current_chat >= len(chats):
             return
         chat = chats[self.model.current_chat]
-        if not chat.get("unread_count") or self.model.is_playing(chat["id"]):
+        if not chat.get("unread_count"):
+            if chat["id"] in self.model.unread_windows:
+                self.model.reattach(chat["id"])
             return
-        if chat["id"] in self.unread_loading or self.model.jump_to_loaded_unread(chat):
+        if self.model.is_playing(chat["id"]):
+            return
+        if chat["id"] in self.unread_loading:
+            if report:
+                self.unread_report.add(chat["id"])
+            return
+        if self.model.jump_to_loaded_unread(chat):
             return
         self.unread_loading.add(chat["id"])
         start = (
@@ -1576,10 +1585,15 @@ class Controller:
                 return
             if self.model.load_unread(chat, unchanged):
                 self.render_msgs()
-            elif report and chat_id == self.model.current_chat_id and unchanged():
+            elif (
+                chat_id == self.model.current_chat_id
+                and unchanged()
+                and (report or chat_id in self.unread_report)
+            ):
                 self.present_error("Can't load the first unread msg")
         finally:
-            self.unread_loading.discard(chat["id"])
+            self.unread_loading.discard(chat_id)
+            self.unread_report.discard(chat_id)
 
     def read_mark(self, chat_id: int) -> int:
         chat = next((c for c in self.model.chats.chats if c["id"] == chat_id), {})

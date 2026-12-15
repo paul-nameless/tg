@@ -211,6 +211,7 @@ class Model:
             ):
                 return False
             self.msgs.replace(chat_id, msgs, msg_id)
+            self.unread_windows.discard(chat_id)
             self.history_end.discard(chat_id)
             self.local_end.pop(chat_id, None)
             self.held.pop(chat_id, None)
@@ -300,7 +301,9 @@ class Model:
             return []
         left, self.shown_chat = self.shown_chat, chat_id
         if left is not None and left != chat_id:
-            if left not in self.unread_windows:
+            if left in self.unread_windows:
+                self.held.pop(left, None)
+            else:
                 self.reattach(left)
             self.trim_msgs(left)
         msgs_left = page_size - 1 - current_position
@@ -358,6 +361,8 @@ class Model:
             if chat_id in self.detached and msg.get("is_outgoing"):
                 self.reattach(chat_id)
             if chat_id in self.detached:
+                if chat_id in self.unread_windows and chat_id != self.shown_chat:
+                    return
                 self.held[chat_id][msg["id"]] = msg
                 return
         shown = chat_id in (self.current_chat_id, self.shown_chat)

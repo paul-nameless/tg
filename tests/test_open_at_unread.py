@@ -145,13 +145,23 @@ class FirstUnreadTest(unittest.TestCase):
         self.model.jump_bottom()
         self.tg.view_messages.assert_called_once_with(7, [1000])
 
+    def test_kept_window_holds_no_msgs_while_away(self) -> None:
+        self.assertTrue(self.jump())
+        self.model.shown_chat = 8
+        self.model.add_new_msg(7, self.make(1001))
+        self.assertNotIn(1001, self.model.held[7])
+
+    def test_other_jumps_clear_the_unread_window(self) -> None:
+        self.assertTrue(self.jump())
+        self.assertTrue(self.model._show_window(7, [self.make(950)], 950))
+        self.assertNotIn(7, self.model.unread_windows)
+
 
 class OpenChatTest(unittest.TestCase):
     def setUp(self) -> None:
         self.chat = {"id": 7, "unread_count": 3, "last_read_inbox_message_id": 900}
         self.model, self.view = MagicMock(), MagicMock()
         self.ctrl = make_controller(model=self.model, view=self.view)
-        self.ctrl.unread_loading = set()
         self.model.chats.chats = [self.chat]
         self.model.msgs.current_msgs = {7: 0}
         self.model.current_chat = 0
@@ -221,6 +231,23 @@ class OpenChatTest(unittest.TestCase):
     def test_failed_load_is_reported(self) -> None:
         self.model.load_unread.return_value = False
         self.open()
+        self.run_load()
+        self.error.assert_called_once_with("Can't load the first unread msg")
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_read_chat_drops_its_kept_window(self) -> None:
+        self.chat["unread_count"] = 0
+        self.model.unread_windows = {7}
+        self.open()
+        self.model.reattach.assert_called_once_with(7)
+
+    @patch("tg.config.OPEN_AT_UNREAD", True)
+    def test_opening_during_a_browse_load_reports_errors(self) -> None:
+        self.model.load_unread.return_value = False
+        with patch.object(Controller, "render"):
+            self.ctrl.show_chat()
+        self.open()
+        self.thread.assert_called_once()
         self.run_load()
         self.error.assert_called_once_with("Can't load the first unread msg")
 
