@@ -565,29 +565,39 @@ def copy_to_clipboard(text: str) -> None:
     run_quietly(config.COPY_CMD, "COPY_CMD", text=text, shell=True, detach=False)
 
 
+SCREEN_LOCK = threading.RLock()
+UNPROTECT = '\x1b[1"q\x1b[0"q'
 MOUSE_ON = False
+
+
+def write_terminal(text: str) -> None:
+    with SCREEN_LOCK:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+
+def show_cursor(on: bool) -> None:
+    with SCREEN_LOCK:
+        curses.curs_set(int(on))
 
 
 def mouse(on: bool) -> bool:
     global MOUSE_ON
     was_on, MOUSE_ON = MOUSE_ON, on and config.MOUSE
     if config.MOUSE:
-        sys.stdout.write("\x1b[?1000h\x1b[?1006h" if on else "\x1b[?1006l\x1b[?1000l")
-        sys.stdout.flush()
+        write_terminal("\x1b[?1000h\x1b[?1006h" if on else "\x1b[?1006l\x1b[?1000l")
     return was_on
 
 
 def theme_reports(on: bool) -> None:
     """Ask the terminal to report light/dark switches (DEC mode 2031)"""
-    sys.stdout.write("\x1b[?2031h" if on else "\x1b[?2031l")
-    sys.stdout.flush()
+    write_terminal("\x1b[?2031h" if on else "\x1b[?2031l")
 
 
 def query_background() -> None:
-    if curses.isendwin():
-        return
-    sys.stdout.write("\x1b]11;?\x1b\\")
-    sys.stdout.flush()
+    with SCREEN_LOCK:
+        if not curses.isendwin():
+            write_terminal("\x1b]11;?\x1b\\")
 
 
 class suspend:

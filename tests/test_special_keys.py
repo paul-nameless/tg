@@ -37,8 +37,8 @@ class SpecialKeyTest(unittest.TestCase):
 
 def read_keys(*chars: Any) -> tuple[int, str]:
     view = View.__new__(View)
-    view.stdscr = mock.MagicMock()
-    with FakeInput(view.stdscr, *chars):
+    view.keys = mock.MagicMock()
+    with FakeInput(view.keys, *chars):
         return view.get_keys()
 
 
@@ -58,8 +58,8 @@ class GetKeysTest(unittest.TestCase):
 
     def test_prefix_reports_partial_keys(self) -> None:
         view = View.__new__(View)
-        view.stdscr = mock.Mock()
-        view.stdscr.get_wch.side_effect = ["s", "d"]
+        view.keys = mock.Mock()
+        view.keys.get_wch.side_effect = ["s", "d"]
         seen: list[str] = []
         self.assertEqual(view.get_keys(seen.append), (1, "sd"))
         self.assertEqual(seen, ["s"])

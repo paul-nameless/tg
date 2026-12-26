@@ -365,6 +365,7 @@ Press `?` or `;` in the chats or msgs pane to list every command with its key in
 - `Cs`: create new secret chat
 - `/`: search in chats
 - `f`: find a loaded chat by name in `fzf` and go to it (also works in msgs)
+- `Ctrl+L`: clear the screen and draw it again (also works in msgs)
 - `?`, `;`: list every command and its key in `fzf`, Enter runs it
 
 ## Msgs:

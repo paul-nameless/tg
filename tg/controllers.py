@@ -1792,6 +1792,7 @@ class Controller:
     def run(self) -> None:
         self.limit_cache()
         self.render_player()
+        self.redraw_screen()
         try:
             self.handle(chat_handler, 0.5)
             self.queue.put(self.close)
@@ -1841,23 +1842,31 @@ class Controller:
     def resize(self) -> None:
         self.queue.put(self._resize)
 
-    def _resize(self) -> None:
-        rows, cols = self.view.stdscr.getmaxyx()
-        # If we didn't clear the screen before doing this,
-        # the original window contents would remain on the screen
-        # and we would see the window text twice.
-        self.view.chats.win.drop_all_stamps()
-        self.view.msgs.win.drop_all_stamps()
-        if not self.view.status.busy:
-            self.view.status.win.drop_all_stamps()
-        self.view.stdscr.erase()
-        self.view.stdscr.noutrefresh()
+    @bind(chat_handler, ["^L"])
+    @bind(msg_handler, ["^L"])
+    def redraw_screen(self) -> None:
+        """Clear the screen and draw it again"""
+        self.queue.put(self.view.clear_on_next_draw)
+        self.resize()
 
-        chat_width = round(cols * self.chat_size)
-        msg_width = cols - chat_width
-        self.view.chats.resize(rows, cols, chat_width)
-        self.view.msgs.resize(rows, cols, msg_width)
-        self.view.status.resize(rows, cols)
+    def _resize(self) -> None:
+        with self.view.screen_lock:
+            rows, cols = self.view.stdscr.getmaxyx()
+            # If we didn't clear the screen before doing this,
+            # the original window contents would remain on the screen
+            # and we would see the window text twice.
+            self.view.chats.win.drop_all_stamps()
+            self.view.msgs.win.drop_all_stamps()
+            if not self.view.status.busy:
+                self.view.status.win.drop_all_stamps()
+            self.view.stdscr.erase()
+            self.view.stdscr.noutrefresh()
+
+            chat_width = round(cols * self.chat_size)
+            msg_width = cols - chat_width
+            self.view.chats.resize(rows, cols, chat_width)
+            self.view.msgs.resize(rows, cols, msg_width)
+            self.view.status.resize(rows, cols)
         self._render()
         self._draw_player()
 

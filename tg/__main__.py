@@ -42,6 +42,10 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
     signal.signal(signal.SIGWINCH, controller.resize_handler)
 
     def stop_signal_handler(sig: int, frame: FrameType | None) -> None:
+        with utils.SCREEN_LOCK:
+            stop()
+
+    def stop() -> None:
         suspended = curses.isendwin()
         was_on = utils.mouse(False)
         utils.theme_reports(False)

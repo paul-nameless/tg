@@ -110,8 +110,8 @@ class MouseTest(unittest.TestCase):
         view.mouse = (-1, -1)
         view.on_scheme_change = lambda: self.scheme_changes.append(None)
         view.on_background = self.backgrounds.append
-        view.stdscr = MagicMock()
-        with FakeInput(view.stdscr, *chars) as fake:
+        view.keys = MagicMock()
+        with FakeInput(view.keys, *chars) as fake:
             _, keys = view.get_keys()
         self.pending = fake.pending
         return keys, view.mouse
@@ -152,10 +152,11 @@ class PromptMouseTest(unittest.TestCase):
         status = StatusView.__new__(StatusView)
         status.w = 40
         status.win = MagicMock()
+        status.keys = MagicMock()
         status._wipe = MagicMock()
         status.on_report = MagicMock()
         keys = FakeInput(
-            status.win,
+            status.keys,
             curses.KEY_MOUSE,
             *"0;5;3M",
             "\x1b",

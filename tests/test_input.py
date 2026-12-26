@@ -151,6 +151,7 @@ class PromptTest(unittest.TestCase):
         status.w = 40
         win = FakeWin(keys)
         status.win = win  # ty: ignore[invalid-assignment]
+        status.keys = win  # ty: ignore[invalid-assignment]
         with (
             patch.object(curses, "curs_set"),
             patch.object(curses, "cbreak"),
