@@ -149,6 +149,7 @@ class PromptTest(unittest.TestCase):
     def run_keys(self, keys: list[Any], **kwargs: Any) -> str | None:
         status = StatusView.__new__(StatusView)
         status.w = 40
+        status.on_close = lambda: None
         win = FakeWin(keys)
         status.win = win  # ty: ignore[invalid-assignment]
         status.keys = win  # ty: ignore[invalid-assignment]

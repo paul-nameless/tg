@@ -15,6 +15,8 @@ from threading import Event, Thread, Timer
 from types import FunctionType
 from typing import Any, Protocol, TypeVar
 
+from telegram.utils import AsyncResult
+
 from tg import colors, commands, config, storage, views
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.hooks import Hooks
@@ -37,6 +39,7 @@ from tg.tdlib import (
     get_chat_type,
     is_group,
     result_update,
+    send_error,
     username,
 )
 from tg.utils import (
@@ -182,12 +185,15 @@ class Controller:
         self.stream.keep = lambda file_id: file_id not in model.streamed
         self.playing_kind: str | None = None
         self.status_until = 0.0
+        self.held_error = ""
+        self.shown_error = ""
         self.cache_checked = float("-inf")
         self.menu_open = False
         self.ticker: Thread | None = None
         self.hooks = Hooks(model, self.download, self.render_msgs)
         view.on_scheme_change = self.recheck_background
         view.on_background = self.set_background
+        view.status.on_close = lambda: self.queue.put(self._show_held_error)
 
     def msgs_chat_size(self) -> float:
         if not self.chat_list_in_msgs:
@@ -699,8 +705,8 @@ class Controller:
         reply_to_msg = self.model.current_msg_id
         if msg := self.type_msg(chat_id):
             self.model.view_all_msgs()
-            self.tg.reply_message(chat_id, reply_to_msg, msg, self.mentions)
-            self.present_info("Message reply sent")
+            result = self.tg.reply_message(chat_id, reply_to_msg, msg, self.mentions)
+            self.present_sent(send_error(result), "Message reply sent")
         else:
             self.present_info("Message reply wasn't sent")
 
@@ -722,8 +728,8 @@ class Controller:
             with open(f.name) as input_file:
                 if replied_msg := strip_replied_msg(input_file.read().strip()):
                     self.model.view_all_msgs()
-                    self.tg.reply_message(chat_id, reply_to_msg, replied_msg)
-                    self.present_info("Message sent")
+                    result = self.tg.reply_message(chat_id, reply_to_msg, replied_msg)
+                    self.present_sent(send_error(result))
                 else:
                     self.present_info("Message wasn't sent")
 
@@ -736,7 +742,8 @@ class Controller:
             return
         sent = 0
         while msg := self.type_msg(chat_id, "» "):
-            self.model.send_message(msg, self.mentions)
+            if error := self.model.send_message(msg, self.mentions):
+                return self.present_sent(error)
             sent += 1
         self.present_info(f"Sent {sent} message(s)" if sent else "Message wasn't sent")
 
@@ -747,10 +754,14 @@ class Controller:
             self.present_info("Can't send msg in this chat")
             return
         if msg := self.type_msg(chat_id):
-            self.model.send_message(msg, self.mentions)
-            self.present_info("Message sent")
+            self.present_sent(self.model.send_message(msg, self.mentions))
         else:
             self.present_info("Message wasn't sent")
+
+    def present_sent(self, error: str, done: str = "Message sent") -> None:
+        if error:
+            return self.present_error(f"Message wasn't sent: {error}")
+        self.present_info(done)
 
     def type_msg(self, chat_id: int, prefix: str = "❯ ") -> str | None:
         self.tg.send_chat_action(chat_id, ChatAction.chatActionTyping)
@@ -839,8 +850,7 @@ class Controller:
             s.call(config.LONG_MSG_CMD.format(file_path=shlex.quote(f.name)))
             with open(f.name) as input_file:
                 if msg := input_file.read().strip():
-                    self.model.send_message(text=msg)
-                    self.present_info("Message sent")
+                    self.present_sent(self.model.send_message(text=msg))
                 else:
                     self.tg.send_chat_action(chat_id, ChatAction.chatActionCancel)
                     self.present_info("Message wasn't sent")
@@ -905,7 +915,8 @@ class Controller:
         for path, mime in zip(paths, mimes):
             if not compress and mime in ("image", "video", "animation"):
                 mime = ""
-            mime_map.get(mime, self.tg.send_doc)(path, chat_id)
+            if not self.upload(mime_map.get(mime, self.tg.send_doc), path, chat_id):
+                return
 
     @bind(msg_handler, ["sd"])
     def send_document(self) -> None:
@@ -932,21 +943,30 @@ class Controller:
         """Pick files and send compressed video"""
         self.send_file(self._send_video)
 
-    def _send_video(self, file_path: str, chat_id: int) -> None:
+    def upload(
+        self, send: Callable[[str, int], AsyncResult], path: str, chat_id: int
+    ) -> bool:
+        error = send_error(send(path, chat_id))
+        if error:
+            self.present_error(f"{os.path.basename(path)} wasn't sent: {error}")
+        return not error
+
+    def _send_video(self, file_path: str, chat_id: int) -> AsyncResult:
         width, height = get_video_resolution(file_path)
         duration = get_duration(file_path)
-        self.tg.send_video(file_path, chat_id, width, height, duration)
+        return self.tg.send_video(file_path, chat_id, width, height, duration)
 
     def send_file(
         self,
-        send_file_fun: Callable[[str, int], object],
+        send_file_fun: Callable[[str, int], AsyncResult],
     ) -> None:
         chat_id = self.model.chats.id_by_index(self.model.current_chat)
         if not chat_id:
             return self.present_error("No chat selected")
         paths = self.chosen_files()
         for path in paths:
-            send_file_fun(path, chat_id)
+            if not self.upload(send_file_fun, path, chat_id):
+                return
         if paths:
             self.present_info(
                 "File sent" if len(paths) == 1 else f"{len(paths)} files sent"
@@ -976,8 +996,8 @@ class Controller:
             return
         duration = get_duration(file_path)
         waveform = get_waveform(file_path)
-        self.tg.send_voice(file_path, chat_id, duration, waveform)
-        self.present_info(f"Sent voice msg: {file_path}")
+        result = self.tg.send_voice(file_path, chat_id, duration, waveform)
+        self.present_sent(send_error(result), f"Sent voice msg: {file_path}")
 
     @bind(msg_handler, ["D"])
     def download_current_file(self) -> None:
@@ -1344,8 +1364,8 @@ class Controller:
             copy_to_clipboard(button.value)
             self.present_info(f"Copied {button.value}")
         elif button.kind == "send":
-            if self.model.send_message(button.value):
-                self.present_info(f"Sent {button.value}")
+            error = self.model.send_message(button.value)
+            self.present_sent(error, f"Sent {button.value}")
         else:
             self.present_error(f"{button.label}: {button.hint}")
 
@@ -1417,14 +1437,15 @@ class Controller:
         msg = self.editable_msg()
         if msg is None:
             return
-        old = msg.text_content
+        formatted = msg["content"]["text"]
+        old = formatted["text"]
         editor = Editor()
         editor.insert(old)
         if editor.text != old:
             return self.edit_in_editor(msg)
         text = (self.view.status.get_input("✎ ", editor, self.pick_emoji) or "").strip()
         if text and text != old:
-            self.save_edit(msg, text)
+            self.save_edit(msg, formatted, text)
 
     @bind(msg_handler, ["E"])
     def edit_msg_in_editor(self) -> None:
@@ -1447,7 +1468,8 @@ class Controller:
         return None
 
     def edit_in_editor(self, msg: MsgProxy) -> None:
-        old = msg.text_content
+        formatted = msg["content"]["text"]
+        old = formatted["text"]
         with NamedTemporaryFile("r+", suffix=".txt") as f, suspend(self.view) as s:
             f.write(old)
             f.flush()
@@ -1455,13 +1477,13 @@ class Controller:
             with open(f.name) as input_file:
                 text = input_file.read().strip()
         if text and text != old:
-            self.save_edit(msg, text)
+            self.save_edit(msg, formatted, text)
 
-    def save_edit(self, msg: MsgProxy, text: str) -> None:
-        if self.model.msgs.edit_message(msg.chat_id, msg.msg_id, text):
-            self.present_info("Message edited")
-        else:
-            self.present_error("Message wasn't edited")
+    def save_edit(self, msg: MsgProxy, old: dict[str, Any], text: str) -> None:
+        error = self.model.msgs.edit_message(msg.chat_id, msg.msg_id, old, text)
+        if error:
+            return self.present_error(f"Message wasn't edited: {error}")
+        self.present_info("Message edited")
 
     def _get_user_ids(self, is_multiple: bool = False) -> list[int]:
         users = self.model.users.get_users()
@@ -1916,9 +1938,24 @@ class Controller:
     def update_status(self, level: str, msg: str) -> None:
         self.queue.put(partial(self._update_status, level, msg))
 
+    def _show_held_error(self) -> None:
+        if self.held_error and not self.view.status.busy:
+            self.shown_error, self.held_error = self.held_error, ""
+            self.status_until = time.monotonic() + STATUS_SECONDS
+            self.view.status.draw(f"Error: {self.shown_error}")
+
     def _update_status(self, level: str, msg: str) -> None:
+        if self.view.status.busy:
+            if level:
+                self.held_error = msg
+            return
+        text = f"{level}: {msg}" if level else msg
+        recent = self.shown_error if time.monotonic() < self.status_until else ""
+        if earlier := self.held_error or recent:
+            text = f"{text} · Earlier error: {earlier}"
+        self.held_error = self.shown_error = ""
         self.status_until = time.monotonic() + STATUS_SECONDS
-        self.view.status.draw(f"{level}: {msg}" if level else msg)
+        self.view.status.draw(text)
         if self.resume and not self.player.key:
             timer = Timer(STATUS_SECONDS + 0.1, self.render_player)
             timer.daemon = True

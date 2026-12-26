@@ -261,11 +261,7 @@ def _answer(resp: str) -> str:
 
 
 def is_yes(resp: str) -> bool:
-    return not resp or _answer(resp) == "y"
-
-
-def is_no(resp: str) -> bool:
-    return not resp or _answer(resp) == "n"
+    return not resp or _answer(resp) in ("y", "yes")
 
 
 def get_duration(file_path: str) -> int:

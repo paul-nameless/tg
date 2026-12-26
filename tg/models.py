@@ -17,10 +17,12 @@ from tg.tdlib import (
     Tdlib,
     UserStatus,
     UserType,
+    edited_text,
     get_chat_type,
     invite_link,
     is_muted,
     result_update,
+    send_error,
     username,
 )
 from tg.utils import copy_to_clipboard, pretty_ts
@@ -597,15 +599,14 @@ class Model:
         shown = self.chats.chats[self.chats_top : self.chats_top + page_size]
         return any(chat["id"] == chat_id for chat in shown)
 
-    def send_message(self, text: str, mentions: dict[str, int] | None = None) -> bool:
+    def send_message(self, text: str, mentions: dict[str, int] | None = None) -> str:
         chat_id = self.chats.id_by_index(self.current_chat)
         if chat_id is None:
-            return False
+            return "no chat selected"
         # order is matter: this should be before send_message
         # otherwise it will view message that was sent
         self.view_all_msgs()
-        self.msgs.send_message(chat_id, text, mentions)
-        return True
+        return send_error(self.tg.send_message(chat_id, text, mentions=mentions))
 
     def group_members(self, chat: dict[str, Any]) -> list[int]:
         chat_type = get_chat_type(chat)
@@ -627,11 +628,6 @@ class Model:
             == "messageSenderUser"
             and not self.is_me(sender["user_id"])
         ]
-
-    def edit_message(self, text: str) -> bool:
-        if chat_id := self.chats.id_by_index(self.current_chat):
-            return self.msgs.edit_message(chat_id, self.current_msg_id, text)
-        return False
 
     def can_post_in_channel(self, chat: dict[str, Any]) -> bool:
         result = self.tg.get_supergroup(chat["type"]["supergroup_id"])
@@ -1268,27 +1264,13 @@ class MsgModel:
                 (i + offset, self.msgs[chat_id][msg_id]) for i, msg_id in enumerate(ids)
             ]
 
-    def edit_message(self, chat_id: int, message_id: int, text: str) -> bool:
+    def edit_message(
+        self, chat_id: int, message_id: int, old: dict[str, Any], text: str
+    ) -> str:
         log.info("Editing msg")
-        result = self.tg.edit_message_text(chat_id, message_id, text)
-
-        result.wait()
-        if result.error:
-            log.info(f"send message error: {result.error_info}")
-            return False
-        else:
-            log.info(f"message has been sent: {result.update}")
-            return True
-
-    def send_message(
-        self, chat_id: int, text: str, mentions: dict[str, int] | None = None
-    ) -> None:
-        result = self.tg.send_message(chat_id, text, mentions=mentions)
-        result.wait()
-        if result.error:
-            log.info(f"send message error: {result.error_info}")
-        else:
-            log.info(f"message has been sent: {result.update}")
+        return send_error(
+            self.tg.edit_message_text(chat_id, message_id, edited_text(old, text))
+        )
 
 
 User = namedtuple("User", ["id", "name", "status", "order"])

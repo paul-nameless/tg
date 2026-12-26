@@ -34,6 +34,8 @@ def make_controller(**attrs: Any) -> Controller:
         "stream": MagicMock(),
         "playing_kind": None,
         "status_until": 0.0,
+        "held_error": "",
+        "shown_error": "",
         "cache_checked": float("-inf"),
         "menu_open": False,
         "ticker": MagicMock(),

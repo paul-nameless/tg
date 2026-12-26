@@ -250,6 +250,7 @@ class PressTest(unittest.TestCase):
         copy.assert_called_once_with("1042")
         controller._press(msg, buttons[4])
         mocks.error.assert_called_once_with("Bad name: payment, not supported")
+        mocks.model.send_message.return_value = ""
         controller._press(msg, Button(0, "Menu", "send", "Menu", ""))
         mocks.model.send_message.assert_called_once_with("Menu")
 

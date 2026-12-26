@@ -497,6 +497,7 @@ class StatusView:
         self._refresh = self.win.refresh
         self.busy = False
         self.on_report: Callable[[tuple[str, str]], None] = lambda _: None
+        self.on_close: Callable[[], None] = lambda: None
 
     def resize(self, rows: int, cols: int) -> None:
         self.w = cols - 1
@@ -558,6 +559,7 @@ class StatusView:
             paste_mode(False)
             utils.mouse(True)
             self.busy = False
+            self.on_close()
 
         return ed.text
 

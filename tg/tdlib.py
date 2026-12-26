@@ -1,15 +1,26 @@
 import ctypes
 import getpass
+import logging
+import os
 import queue
 import re
+from collections import Counter
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from enum import Enum
+from itertools import accumulate
 from typing import Any
 
 import qrcode
 from telegram.client import AsyncResult, AuthorizationState, Telegram
 
+log = logging.getLogger(__name__)
+
 WAIT_OTHER_DEVICE = "authorizationStateWaitOtherDeviceConfirmation"
+UNSPACED = "\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff"
+WORDS = re.compile(rf"[{UNSPACED}]|[^\W{UNSPACED}]+|\s+|[^\w\s]+")
+MAX_DIFF_PAIRS = 50_000
+FIXED_ENTITIES = ("textEntityTypeMentionName", "textEntityTypeCustomEmoji")
 
 
 def quiet_tdlib(library_path: str | None, verbosity: int) -> None:
@@ -398,7 +409,7 @@ class Tdlib(Telegram):
         return self._send_data(data)
 
     def edit_message_text(
-        self, chat_id: int, message_id: int, text: str
+        self, chat_id: int, message_id: int, text: dict[str, Any]
     ) -> AsyncResult:
         data = {
             "@type": "editMessageText",
@@ -406,7 +417,7 @@ class Tdlib(Telegram):
             "chat_id": chat_id,
             "input_message_content": {
                 "@type": "inputMessageText",
-                "text": {"@type": "formattedText", "text": text},
+                "text": text,
             },
         }
         return self._send_data(data)
@@ -731,6 +742,95 @@ def result_update(result: AsyncResult) -> dict[str, Any]:
     if result.error or not result.update:
         return {}
     return result.update
+
+
+def send_error(result: AsyncResult) -> str:
+    result.wait()
+    if not result.error:
+        return ""
+    return error_message(result.error_info)
+
+
+def error_message(error: dict[str, Any] | None) -> str:
+    log.error("TDLib error: %s", error)
+    return (error or {}).get("message") or "unknown error"
+
+
+def edited_text(old: dict[str, Any], text: str) -> dict[str, Any]:
+    before = old["text"]
+    index = {at: i for i, at in enumerate(utf16_offsets(before))}
+    offsets = utf16_offsets(text)
+    starts, ends = moved_edges(before, text) if old.get("entities") else ({}, {})
+    entities = []
+    for entity in old.get("entities") or []:
+        first = index.get(entity["offset"])
+        last = index.get(entity["offset"] + entity["length"])
+        start, end = starts.get(first), ends.get(last)
+        if start is None or end is None or start >= end:
+            continue
+        same = before[first:last] == text[start:end]
+        if not same and entity["type"]["@type"] in FIXED_ENTITIES:
+            continue
+        length = offsets[end] - offsets[start]
+        entities.append({**entity, "offset": offsets[start], "length": length})
+    return {"@type": "formattedText", "text": text, "entities": entities}
+
+
+def utf16_offsets(text: str) -> list[int]:
+    return list(accumulate((1 + (ord(c) > 0xFFFF) for c in text), initial=0))
+
+
+def is_gap(token: str) -> bool:
+    return not (token[0].isalnum() or token[0] == "_")
+
+
+def token_changes(
+    old: list[str], new: list[str]
+) -> list[tuple[str, int, int, int, int]]:
+    head = len(os.path.commonprefix([old, new]))
+    tail = len(os.path.commonprefix([old[head:][::-1], new[head:][::-1]]))
+    old_end, new_end = len(old) - tail, len(new) - tail
+    before, after = old[head:old_end], new[head:new_end]
+    counts = Counter(after)
+    if sum(counts[token] for token in before if not is_gap(token)) > MAX_DIFF_PAIRS:
+        middle = []
+    else:
+        matcher = SequenceMatcher(is_gap, before, after, autojunk=False)
+        middle = [
+            (tag, a + head, b + head, c + head, d + head)
+            for tag, a, b, c, d in matcher.get_opcodes()
+        ]
+    return [
+        ("equal", 0, head, 0, head),
+        *middle,
+        ("equal", old_end, len(old), new_end, len(new)),
+    ]
+
+
+def moved_edges(old: str, new: str) -> tuple[dict[int, int], dict[int, int]]:
+    before, after = (WORDS.findall(text) for text in (old, new))
+    old_at, new_at = (
+        list(accumulate(map(len, tokens), initial=0)) for tokens in (before, after)
+    )
+    starts: dict[int, int] = {}
+    ends: dict[int, int] = {}
+    for tag, a, b, c, d in token_changes(before, after):
+        pairs = [(a, b, c, d)] if a < b else []
+        if tag == "replace" and b - a == d - c:
+            pairs = [(a + i, a + i + 1, c + i, c + i + 1) for i in range(b - a)]
+        for a, b, c, d in pairs:
+            w, x, y, z = old_at[a], old_at[b], new_at[c], new_at[d]
+            head = len(os.path.commonprefix([old[w:x], new[y:z]]))
+            tail = len(
+                os.path.commonprefix([old[w + head : x][::-1], new[y + head : z][::-1]])
+            )
+            moved = {w + i: y + i for i in range(head + 1)}
+            moved |= {x - i: z - i for i in range(tail + 1)}
+            if y == z:
+                moved = dict.fromkeys(range(w, x + 1), y)
+            starts |= {at: to for at, to in moved.items() if w < at < x} | {w: y}
+            ends |= {at: to for at, to in moved.items() if w < at < x} | {x: z}
+    return starts, ends
 
 
 def username(user: dict[str, Any]) -> str:

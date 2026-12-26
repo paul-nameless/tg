@@ -7,6 +7,7 @@ from tg import config, utils
 from tg.controllers import Controller
 from tg.models import is_main_list, main_list_order
 from tg.msg import MsgProxy
+from tg.tdlib import error_message
 
 log = logging.getLogger(__name__)
 
@@ -265,6 +266,12 @@ def update_message_send_succeeded(
     current_chat_id = controller.model.current_chat_id
     if current_chat_id == chat_id:
         controller.render_msgs()
+
+
+@update_handler("updateMessageSendFailed")
+def update_message_send_failed(controller: Controller, update: dict[str, Any]) -> None:
+    update_message_send_succeeded(controller, update)
+    controller.present_sent(error_message(update.get("error")))
 
 
 @update_handler("updateFile")

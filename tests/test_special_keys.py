@@ -7,7 +7,7 @@ from tests.test_mouse import FakeInput
 from tg import config
 from tg.controllers import Controller, chat_handler, key_hint, msg_handler
 from tg.keymaps import RU, UK
-from tg.utils import is_no, is_yes
+from tg.utils import is_yes
 from tg.views import SPECIAL_KEYS, View
 
 
@@ -96,16 +96,14 @@ class GetKeysTest(unittest.TestCase):
 class AnswerTest(unittest.TestCase):
     def test_answers_in_layout(self) -> None:
         with mock.patch.object(config, "KEY_ALIASES", RU):
-            self.assertTrue(is_no("т"))
             self.assertFalse(is_yes("т"))
             self.assertTrue(is_yes("Н"))
-            self.assertFalse(is_no("н"))
         with mock.patch.object(config, "KEY_ALIASES", {}):
-            self.assertFalse(is_no("т"))
             self.assertTrue(is_yes("y"))
-            self.assertTrue(is_no(""))
+            self.assertTrue(is_yes("yes"))
+            self.assertFalse(is_yes("no"))
         with mock.patch.object(config, "KEY_ALIASES", {"n": "j", "y": "o"}):
-            self.assertTrue(is_no("n"))
+            self.assertFalse(is_yes("n"))
             self.assertTrue(is_yes("Y"))
 
 
