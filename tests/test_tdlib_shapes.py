@@ -153,7 +153,3 @@ class ChatSenderTest(unittest.TestCase):
 
     def test_sender_without_id(self) -> None:
         self.assertEqual(model(user("Bob")).users.get_user_label(None), "")  # ty: ignore[invalid-argument-type]
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -181,13 +181,17 @@ class NewMessageTest(unittest.TestCase):
         update_handlers.update_file(controller, {"file": file})
         self.assertNotIn(7, model.downloads)
 
-    def test_new_messages_trim_chat_in_background(self) -> None:
-        model = model_on(OTHER)
-        load(model, CHAT, 50)
-        for msg_id in range(51, 51 + 2 * KEEP_MSGS):
-            self.new_message(model, msg(msg_id))
-        self.assertLessEqual(len(model.msgs.msg_ids[CHAT]), 2 * KEEP_MSGS)
-        self.assertEqual(model.msgs.msg_ids[CHAT][0], 50 + 2 * KEEP_MSGS)
+    def test_new_messages_trim_chat(self) -> None:
+        for shown in (OTHER, CHAT):
+            with self.subTest(shown=shown):
+                model = model_on(shown)
+                load(model, CHAT, 50)
+                for msg_id in range(51, 51 + 2 * KEEP_MSGS):
+                    self.new_message(model, msg(msg_id))
+                ids = model.msgs.msg_ids[CHAT]
+                self.assertLessEqual(len(ids), 2 * KEEP_MSGS)
+                self.assertEqual(ids[0], 50 + 2 * KEEP_MSGS)
+                self.assertEqual(model.msgs.current_msgs[CHAT], 0)
 
     def test_cursor_drifting_in_background_is_dropped_past_cap(self) -> None:
         model = model_on(OTHER)
@@ -208,14 +212,6 @@ class NewMessageTest(unittest.TestCase):
             self.new_message(model, msg(msg_id))
         cursor = model.msgs.current_msgs[CHAT]
         self.assertEqual(model.msgs.msg_ids[CHAT][cursor], selected)
-
-    def test_new_messages_trim_open_chat(self) -> None:
-        model = model_on(CHAT)
-        load(model, CHAT, 50)
-        for msg_id in range(51, 51 + 2 * KEEP_MSGS):
-            self.new_message(model, msg(msg_id))
-        self.assertLessEqual(len(model.msgs.msg_ids[CHAT]), 2 * KEEP_MSGS)
-        self.assertEqual(model.msgs.current_msgs[CHAT], 0)
 
     def test_loading_chat_stores(self) -> None:
         model = model_on(OTHER)
@@ -250,7 +246,3 @@ class NewMessageTest(unittest.TestCase):
         tg.get_chat_history.side_effect = get_chat_history
         show(model, CHAT)
         self.assertTrue(seen and all(seen))
-
-
-if __name__ == "__main__":
-    unittest.main()

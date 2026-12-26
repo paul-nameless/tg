@@ -10,7 +10,3 @@ class SgrTest(unittest.TestCase):
         if not italic:
             self.skipTest("no italic in this curses")
         self.assertEqual(sgr(italic | curses.A_BOLD), "\x1b[0;1;3;39;49m")
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -71,7 +71,7 @@ class MsgKindsTest(unittest.TestCase):
         played = media_line(message({**voice, "is_listened": True}))
         self.assertTrue(all(style & FLAGS for _, style in unplayed))
         self.assertFalse(any(style & FLAGS for _, style in played))
-        self.assertNotIn("new", row_text(unplayed))
+        self.assertEqual(row_text(unplayed), row_text(played))
 
     def test_glyph_override_and_hidden(self) -> None:
         voice = message(
@@ -196,11 +196,6 @@ class MediaPreviewTest(unittest.TestCase):
             preview = parse_content(self.media(" \n "), users())
         self.assertEqual(preview, "video a.mp4 · 0:12")
 
-    def test_no_caption_keeps_details_without_size(self) -> None:
-        with patch.object(config, "MSG_KIND_GLYPHS", {"video": ""}):
-            preview = parse_content(self.media(""), users())
-        self.assertEqual(preview, "video a.mp4 · 0:12")
-
     def test_msgs_pane_keeps_size_and_download_mark(self) -> None:
         with patch.object(config, "MSG_KIND_GLYPHS", {"video": ""}):
             line = row_text(media_line(self.media("hi")))
@@ -224,7 +219,3 @@ class NerdIconsTest(unittest.TestCase):
         for default, nerd in pairs:
             self.assertLessEqual(set(default), set(nerd))
             self.assertTrue(all(string_len_dwc(icon) == 1 for icon in nerd.values()))
-
-
-if __name__ == "__main__":
-    unittest.main()

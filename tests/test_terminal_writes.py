@@ -84,7 +84,3 @@ class TerminalWritesTest(unittest.TestCase):
                 os.write(master, keys.pop(0))
         proc.wait(2)
         return out
-
-
-if __name__ == "__main__":
-    unittest.main()

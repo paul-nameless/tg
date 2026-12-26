@@ -22,7 +22,3 @@ class DayLabelTest(unittest.TestCase):
             self.assertEqual(
                 day_label(date(2025, 1, 2), date(2026, 11, 11)), "01/02/2025"
             )
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -38,7 +38,3 @@ class FileHandlerTest(unittest.TestCase):
             self.assertEqual(self.handler("/x/a b.png"), cmd)
         with patch.object(config, "FILES_DIR", "/my files/"):
             self.assertEqual(self.handler("/x/a b.png"), cmd)
-
-
-if __name__ == "__main__":
-    unittest.main()

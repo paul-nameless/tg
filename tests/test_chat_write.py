@@ -28,7 +28,3 @@ class ChatWriteTest(unittest.TestCase):
         with patch.object(Controller, "resize"), self.assertRaises(KeyboardInterrupt):
             ctrl.handle({"i": ran}, 0.5, "i")
         ran.assert_called_once_with(ctrl, 1)
-
-
-if __name__ == "__main__":
-    unittest.main()

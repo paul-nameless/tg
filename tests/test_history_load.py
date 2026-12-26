@@ -1,4 +1,5 @@
 import unittest
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -35,7 +36,7 @@ class FakeHistory:
         return result([msg(i) for i in ids[: params.get("limit", 10)]])
 
 
-def model_with(history: FakeHistory) -> tuple[Model, MagicMock]:
+def model_with(history: Callable[..., Any]) -> tuple[Model, MagicMock]:
     tg = MagicMock()
     tg.get_chat_history.side_effect = history
     model = Model(tg)
@@ -91,16 +92,12 @@ class HistoryLoadTest(unittest.TestCase):
         loaded.assert_called_once()
 
     def test_timeout_gives_up_and_frees_the_chat(self) -> None:
-        tg = MagicMock()
-        tg.get_chat_history.return_value = result(None, timeout=True)
-        model = Model(tg)
-        model.chats.id_by_index = MagicMock(return_value=5)
-        loaded = MagicMock()
-        model.on_msgs_loaded = loaded
+        model, loaded = model_with(lambda *_, **__: result(None, timeout=True))
         model.loading.add(5)
         with patch.object(models, "SERVER_LOAD_DELAY", 0):
             model._load_from_server(5, 0, 10)
         self.assertNotIn(5, model.loading)
+        self.assertNotIn(5, model.history_end)
         loaded.assert_not_called()
 
     def test_chat_with_no_older_messages_stops_loading(self) -> None:
@@ -146,11 +143,9 @@ class HistoryLoadTest(unittest.TestCase):
         self.assertNotIn(5, model.history_end)
 
     def test_server_error_waits_before_retrying(self) -> None:
-        tg = MagicMock()
-        tg.get_chat_history.return_value = result(None)
-        tg.get_chat_history.return_value.error = True
-        model = Model(tg)
-        model.chats.id_by_index = MagicMock(return_value=5)
+        failed = result(None)
+        failed.error = True
+        model, _ = model_with(lambda *_, **__: failed)
         with patch.object(models, "SERVER_LOAD_DELAY", 0):
             model._load_from_server(5, 0, 10)
         self.assertNotIn(5, model.history_end)
@@ -159,10 +154,7 @@ class HistoryLoadTest(unittest.TestCase):
         thread.assert_not_called()
 
     def test_failed_load_redraws_after_retry_delay(self) -> None:
-        tg = MagicMock()
-        tg.get_chat_history.return_value = result(None, timeout=True)
-        model = Model(tg)
-        model.chats.id_by_index = MagicMock(return_value=5)
+        model, _ = model_with(lambda *_, **__: result(None, timeout=True))
         with (
             patch.object(models, "SERVER_LOAD_DELAY", 0),
             patch("tg.models.Timer") as timer,
@@ -171,15 +163,6 @@ class HistoryLoadTest(unittest.TestCase):
         timer.assert_called_once()
         self.assertEqual(timer.call_args.args[0], models.RETRY_DELAY)
         timer.return_value.start.assert_called_once()
-
-    def test_timeout_is_not_end_of_history(self) -> None:
-        tg = MagicMock()
-        tg.get_chat_history.return_value = result(None, timeout=True)
-        model = Model(tg)
-        model.chats.id_by_index = MagicMock(return_value=5)
-        with patch.object(models, "SERVER_LOAD_DELAY", 0):
-            model._load_from_server(5, 0, 10)
-        self.assertNotIn(5, model.history_end)
 
     def test_redraw_comes_after_loading_is_cleared(self) -> None:
         history = FakeHistory(local=[], server=[3, 2, 1])
@@ -249,7 +232,3 @@ class PrevMsgTest(unittest.TestCase):
         with patch.object(Controller, "render_msgs") as render:
             controller.prev_msg()
         render.assert_called_once()
-
-
-if __name__ == "__main__":
-    unittest.main()

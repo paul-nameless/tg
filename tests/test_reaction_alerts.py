@@ -246,7 +246,3 @@ class ReadReactionsTest(unittest.TestCase):
         ):
             ctrl.handle_msgs()
         ctrl.tg.read_all_chat_reactions.assert_called_once_with(-2)
-
-
-if __name__ == "__main__":
-    unittest.main()

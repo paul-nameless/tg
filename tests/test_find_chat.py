@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from tests.helpers import make_controller
+from tests.helpers import fake_fzf, make_controller
 from tg import config
 from tg.controllers import Controller
 from tg.models import Model
@@ -25,20 +25,9 @@ class FindChatTest(unittest.TestCase):
         render = MagicMock()
         controller = make_controller(model=model, render=render)
 
-        def run(cmd: str) -> MagicMock:
-            src, out = cmd.split(" < ", 1)[1].split(" > ")
-            with open(src) as f:
-                self.rows = f.read()
-            with open(out, "w") as f:
-                f.write(picked)
-            return MagicMock(returncode=0 if picked else 130)
-
-        with (
-            patch("tg.controllers.suspend") as suspend,
-            patch("tg.config.OPEN_AT_UNREAD", False),
-        ):
-            suspend.return_value.__enter__.return_value.call.side_effect = run
+        with fake_fzf(picked) as fzf, patch("tg.config.OPEN_AT_UNREAD", False):
             controller.find_chat()
+        self.rows = fzf.rows
         return controller, render
 
     def test_rows_are_id_and_clean_title(self) -> None:

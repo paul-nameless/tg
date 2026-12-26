@@ -158,7 +158,3 @@ class DeleteUpdateTest(unittest.TestCase):
         update_delete_messages(ctrl, update)
         model.on_unloaded.assert_called_once_with(5, [2])
         model.msgs.remove_messages.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

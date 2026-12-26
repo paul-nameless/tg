@@ -45,7 +45,3 @@ class DrawQueueTest(unittest.TestCase):
         with self.assertLogs("tg.controllers", level="ERROR"):
             ctrl.draw()
         done.assert_called_once()
-
-
-if __name__ == "__main__":
-    unittest.main()

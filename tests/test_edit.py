@@ -134,7 +134,3 @@ class EditedTextTest(unittest.TestCase):
         ):
             with self.subTest(old=old, new=new):
                 self.assertEqual(self.spans(old, styled, new), expected)
-
-
-if __name__ == "__main__":
-    unittest.main()

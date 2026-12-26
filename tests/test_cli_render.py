@@ -55,7 +55,3 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(
             data, {"messages": [{"msg_id": 1, "date": "1970-01-01T00:00:00Z"}]}
         )
-
-
-if __name__ == "__main__":
-    unittest.main()

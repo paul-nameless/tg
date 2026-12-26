@@ -20,7 +20,3 @@ class TextWidthTest(unittest.TestCase):
         self.assertEqual(truncate_to_len("ab日本", 4), "ab日")
         self.assertEqual(truncate_to_len("abc", 5), "abc")
         self.assertEqual(truncate_to_len("éx", 1), "é")
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -179,7 +179,3 @@ class PromptMouseTest(unittest.TestCase):
             self.assertEqual(status.get_input(), "hi")
         status.on_close.assert_called_once_with()
         status.on_report.assert_called_once_with(("[?997;", "1"))
-
-
-if __name__ == "__main__":
-    unittest.main()

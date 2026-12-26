@@ -1,8 +1,8 @@
 import unittest
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-from tests.helpers import text_msg
+from tests.helpers import msg_view, text_msg
 from tg.views import MsgView
 
 
@@ -21,18 +21,10 @@ def selected_y(view: MsgView, ids: list[int], index: int) -> int:
 
 class DeleteKeepsRowTest(unittest.TestCase):
     def test_msg_above_takes_the_deleted_row(self) -> None:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = 30, 40
-        view.model = MagicMock()
-        view.model.users.get_user_label.return_value = "Bro"
-        view._get_flags = lambda msg_proxy: ""
+        view = msg_view(30, 40)
         ids = list(range(1, 81))
         with patch("tg.config.MSG_SCROLL", "smooth"):
             before = selected_y(view, ids, 40)
             ids.remove(40)
             after = selected_y(view, ids, 40)
         self.assertEqual(after, before)
-
-
-if __name__ == "__main__":
-    unittest.main()

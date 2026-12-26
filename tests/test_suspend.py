@@ -35,7 +35,3 @@ class SuspendTest(unittest.TestCase):
         with patch.object(Controller, "_resize", lambda _: self.note("draw")):
             ctrl._resize_terminal()
         self.assertEqual(self.locked, {"resize": True, "draw": False})
-
-
-if __name__ == "__main__":
-    unittest.main()

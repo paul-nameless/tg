@@ -53,7 +53,3 @@ class ResizeTest(unittest.TestCase):
             queue.put.call_args.args[0]()
             view.resize_handler.assert_called_once_with()
             resize.assert_called_once_with()
-
-
-if __name__ == "__main__":
-    unittest.main()

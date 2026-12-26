@@ -1,3 +1,4 @@
+import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -64,8 +65,9 @@ class TerminalTitleTest(unittest.TestCase):
         with patch("tg.views.os.write") as write:
             for title in ("tg (2)", "tg (2)", "tg"):
                 view.set_title(title)
-        sent = [call.args[1] for call in write.call_args_list]
-        self.assertEqual(sent, [b"\x1b]2;tg (2)\x07", b"\x1b]2;tg\x07"])
+        fd = sys.stdout.fileno()
+        sent = [call.args for call in write.call_args_list]
+        self.assertEqual(sent, [(fd, b"\x1b]2;tg (2)\x07"), (fd, b"\x1b]2;tg\x07")])
 
     def test_disabled_writes_nothing(self) -> None:
         view = View.__new__(View)
@@ -102,7 +104,3 @@ class OpenChatTest(unittest.TestCase):
     def test_empty_chat_list(self) -> None:
         mocks = self.open([])
         mocks.tg.toggle_chat_is_marked_as_unread.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

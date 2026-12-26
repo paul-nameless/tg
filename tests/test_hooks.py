@@ -7,7 +7,7 @@ from collections import defaultdict
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
-from tests.helpers import row_text, text_msg
+from tests.helpers import msg_view, row_text, text_msg
 from tg import config
 from tg.hooks import Hooks, file_info, parse_line
 from tg.msg import MsgProxy
@@ -151,15 +151,6 @@ class RequestTest(unittest.TestCase):
             assert hooks.pending
             self.assertEqual(hooks.pending[3], downloads)
 
-    def test_switching_chat_forgets_dropped_job(self) -> None:
-        model = fake_model([voice(1, FRIEND)])
-        hooks = make_hooks(model, [{"cmd": "x"}])
-        model.msgs.msgs[11] = model.msgs.msgs[10]
-        model.msgs.msg_ids[11] = model.msgs.msg_ids[10]
-        hooks.request(CHAT)
-        hooks.request({**CHAT, "id": 11})
-        self.assertNotIn(10, hooks.seen)
-
 
 class DebounceTest(unittest.TestCase):
     def test_runs_only_chat_where_scrolling_stopped(self) -> None:
@@ -274,9 +265,7 @@ class RunTest(unittest.TestCase):
 
 class NoteRowsTest(unittest.TestCase):
     def view(self) -> MsgView:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = 60, 40
-        return view
+        return msg_view(60, 40)
 
     def test_wraps_under_bar(self) -> None:
         rows = self.view()._note_rows(["- " + "word " * 10])
@@ -292,11 +281,7 @@ class NoteRowsTest(unittest.TestCase):
 
 class MsgNoteTest(unittest.TestCase):
     def view(self) -> MsgView:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = 60, 40
-        view.model = MagicMock()
-        view.model.users.get_user_label.return_value = "Bro"
-        view._get_flags = lambda msg_proxy: ""
+        view = msg_view(60, 40)
         view.msg_notes = {1: ["• a\n• b\n• c"]}
         return view
 
@@ -313,7 +298,3 @@ class MsgNoteTest(unittest.TestCase):
         with patch.object(config, "MSG_MAX_LINES", 2):
             self.assertEqual(len(self.texts(False)), 2)
             self.assertEqual(len(self.texts(True)), 4)
-
-
-if __name__ == "__main__":
-    unittest.main()

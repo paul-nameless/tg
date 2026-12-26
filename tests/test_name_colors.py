@@ -2,13 +2,13 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import msg_view, text_msg
 from tg import config
 from tg.utils import NAME_COLOR, get_color_by_str
+from tg.views import ChatView, name_color
 
 ME = 100
 NAMESAKE = 200
-from tests.helpers import text_msg
-from tg.views import ChatView, MsgView, name_color
 
 
 class NameColorTest(unittest.TestCase):
@@ -28,12 +28,8 @@ class NameColorTest(unittest.TestCase):
             self.assertEqual(name_color("Paul", False), get_color_by_str("Paul"))
 
     def test_namesake_in_group_keeps_name_color(self) -> None:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = 20, 60
-        view.model = MagicMock()
-        view.model.is_me.side_effect = lambda user_id: user_id == ME
-        view.model.users.get_user_label.return_value = "Paul"
-        view._get_flags = lambda msg_proxy: ""
+        view = msg_view(label="Paul")
+        view.model.is_me = lambda user_id: user_id == ME
         msgs = []
         for i, sender in enumerate((ME, NAMESAKE)):
             msg = text_msg("hi")
@@ -80,22 +76,12 @@ class ChatTypeColorTest(unittest.TestCase):
         with patch.object(config, "CHAT_TYPE_COLORS", {"bot": 30}):
             self.assertEqual(self.color(private, bot=True), 30)
 
-    def test_type_colors_none(self) -> None:
-        with (
-            patch.object(config, "CHAT_TYPE_COLORS", None),
-            patch.object(config, "MY_COLOR", None),
-        ):
-            group = self.color({"@type": "chatTypeBasicGroup"})
-        self.assertEqual(group, get_color_by_str("Title"))
-
-    def test_no_type_colors_by_default(self) -> None:
-        with (
-            patch.object(config, "CHAT_TYPE_COLORS", {}),
-            patch.object(config, "MY_COLOR", None),
-        ):
-            group = self.color({"@type": "chatTypeBasicGroup"})
-        self.assertEqual(group, get_color_by_str("Title"))
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_no_type_colors(self) -> None:
+        for colors in (None, {}):
+            with (
+                self.subTest(colors=colors),
+                patch.object(config, "CHAT_TYPE_COLORS", colors),
+                patch.object(config, "MY_COLOR", None),
+            ):
+                group = self.color({"@type": "chatTypeBasicGroup"})
+                self.assertEqual(group, get_color_by_str("Title"))

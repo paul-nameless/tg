@@ -81,7 +81,3 @@ class StampTest(unittest.TestCase):
         curses_win = MagicMock()
         Win(curses_win).addstr(0, 0, "⚠️")
         curses_win.addstr.assert_called_with(0, 0, "⚠️", 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

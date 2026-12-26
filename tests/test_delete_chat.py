@@ -51,7 +51,3 @@ class DeleteChatRevokeTest(unittest.TestCase):
     def test_yes_deletes_for_all(self) -> None:
         self.assertTrue(delete_private_chat("y", "y"))
         self.assertTrue(delete_private_chat("y", "Y"))
-
-
-if __name__ == "__main__":
-    unittest.main()

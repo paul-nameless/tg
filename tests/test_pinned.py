@@ -217,7 +217,3 @@ class PinMsgTest(unittest.TestCase):
         self.tg.pin_chat_message.return_value.wait.side_effect = TimeoutError
         self.run_pin({"id": 5})
         self.error.assert_called_once_with("Can't pin msg: no answer")
-
-
-if __name__ == "__main__":
-    unittest.main()

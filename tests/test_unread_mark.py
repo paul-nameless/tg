@@ -65,7 +65,3 @@ class ReadPointTest(unittest.TestCase):
         chat = {"last_read_inbox_message_id": 3, "last_message": {"id": 9}}
         self.assertEqual(read_point({**chat, "unread_count": 2}), 3)
         self.assertEqual(read_point({**chat, "unread_count": 0}), 9)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,9 +1,9 @@
 import unittest
 from datetime import date, datetime, timedelta
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-from tests.helpers import row_text, text_msg
+from tests.helpers import msg_view, row_text, text_msg
 from tg import config
 from tg.msg import MsgProxy
 from tg.utils import entity_urls, string_len_dwc, with_scheme, wrap_spans
@@ -100,12 +100,7 @@ class FormatTextTest(unittest.TestCase):
 
 class MsgRowsTest(unittest.TestCase):
     def view(self, width: int = 80, height: int = 20) -> MsgView:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = height, width
-        view.model = MagicMock()
-        view.model.users.get_user_label.return_value = "Bro"
-        view._get_flags = lambda msg_proxy: ""
-        return view
+        return msg_view(height, width)
 
     def rows(
         self, view: MsgView, msg: MsgProxy, selected: bool = False
@@ -169,18 +164,14 @@ class MsgRowsTest(unittest.TestCase):
 
     def test_reply_quote_shows_sender_and_one_line(self) -> None:
         view = self.view(width=30)
-        model = MagicMock()
-        model.users.get_user_label.return_value = "Bro"
-        model.msgs.reply_message.return_value = text_msg("q " * 40)
-        view.model = model
+        view.model.msgs.reply_message = lambda chat_id, msg_id: text_msg("q " * 40)
         msg = MsgProxy(text_msg("hi"))
         msg.msg["reply_to"] = {
             "@type": "messageReplyToMessage",
             "chat_id": 1,
             "message_id": 7,
         }
-        with patch("tg.views.parse_content", lambda msg, users: "q " * 40):
-            texts = [row_text(r) for r in self.rows(view, msg)]
+        texts = [row_text(r) for r in self.rows(view, msg)]
         self.assertEqual(len(texts), 3)
         self.assertTrue(
             texts[0].startswith(f"{IND}▎Bro ") and texts[0].endswith("21:58")
@@ -289,11 +280,7 @@ class CollectTest(unittest.TestCase):
     def collect(
         self, days_ago: list[int], senders: list[int], height: int = 20
     ) -> list[tuple[str, int]]:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = height, 60
-        view.model = MagicMock()
-        view.model.users.get_user_label.side_effect = lambda s: f"U{s}"
-        view._get_flags = lambda msg_proxy: ""
+        view = msg_view(height, label=lambda s: f"U{s}")
         noon = datetime.combine(date.today(), datetime.min.time()).replace(hour=12)
         msgs = []
         for i, (ago, sender) in enumerate(zip(days_ago, senders)):
@@ -344,39 +331,9 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(len(lines), len(set(lines)))
 
 
-class CollectOnceTest(unittest.TestCase):
-    def test_each_message_laid_out_once(self) -> None:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = 20, 60
-        view.model = MagicMock()
-        view.model.users.get_user_label.side_effect = lambda s: f"U{s}"
-        view._get_flags = lambda msg_proxy: ""
-        msgs = []
-        for i in range(30):
-            msg = text_msg("word " * 40)
-            msg["id"] = i
-            msgs.append((i, msg))
-        calls: list[int] = []
-        rows = view._msg_rows
-
-        def counted(msg_proxy: MsgProxy, is_selected: bool) -> Any:
-            calls.append(msg_proxy.msg_id)
-            return rows(msg_proxy, is_selected)
-
-        view._msg_rows = counted
-        items = view._place_msgs(20, msgs, 0)
-        self.assertTrue(any(selected for _, selected, _, _ in items))
-        self.assertEqual(len(calls), len(set(calls)))
-
-
 class ScrollTest(unittest.TestCase):
     def view(self) -> MsgView:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = 12, 60
-        view.model = MagicMock()
-        view.model.users.get_user_label.side_effect = lambda s: f"U{s}"
-        view._get_flags = lambda msg_proxy: ""
-        return view
+        return msg_view(12, label=lambda s: f"U{s}")
 
     def msgs(self, count: int, lines: int = 1) -> list[tuple[int, dict[str, Any]]]:
         result = []
@@ -436,7 +393,4 @@ class ScrollTest(unittest.TestCase):
         view._msg_rows = counted
         view._place_msgs(150, msgs, 7)
         self.assertLess(len(calls), 40)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(len(calls), len(set(calls)))

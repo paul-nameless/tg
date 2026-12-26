@@ -75,7 +75,3 @@ class SelectedStyleTest(unittest.TestCase):
         self.assertEqual(parse_bg("bg:236+bold"), 236)
         self.assertIsNone(parse_bg("reverse"))
         self.assertIsNone(parse_bg("bg:grey"))
-
-
-if __name__ == "__main__":
-    unittest.main()

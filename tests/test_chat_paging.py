@@ -31,7 +31,3 @@ class ChatPagingTest(unittest.TestCase):
         model._load_next_chats()
         self.assertEqual(log, ["wait chats", "get 1", "get 3", "wait 1", "wait 3"])
         self.assertEqual([c["id"] for c in model.chats], [1, 3])
-
-
-if __name__ == "__main__":
-    unittest.main()

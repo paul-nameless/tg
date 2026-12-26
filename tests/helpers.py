@@ -1,11 +1,14 @@
 import os
 import tempfile
 import unittest
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 from tg.controllers import Controller
+from tg.views import MsgView
 
 DATE = int(datetime(2026, 12, 1, 21, 58, 23).timestamp())
 
@@ -46,6 +49,44 @@ def make_controller(**attrs: Any) -> Controller:
     return ctrl
 
 
+def msg_view(height: int = 20, width: int = 60, label: Any = "Bro") -> MsgView:
+    view = MsgView.__new__(MsgView)
+    view.h, view.w = height, width
+    view.model = MagicMock()
+    view.model.users.get_user_label = label if callable(label) else lambda _: label
+    view._get_flags = lambda msg_proxy: ""
+    return view
+
+
+class FakeFzf:
+    def __init__(self, picked: str, returncode: int) -> None:
+        self.picked = picked
+        self.returncode = returncode
+        self.cmd = ""
+        self.rows = ""
+
+    def call(self, cmd: str) -> MagicMock:
+        self.cmd = cmd
+        src, out = cmd.rsplit(" < ", 1)[1].split(" > ")
+        with open(src) as f:
+            self.rows = f.read()
+        with open(out, "w") as f:
+            f.write(self.picked)
+        return MagicMock(returncode=self.returncode)
+
+
+@contextmanager
+def fake_fzf(
+    picked: str, returncode: int | None = None
+) -> Generator[FakeFzf, None, None]:
+    if returncode is None:
+        returncode = 0 if picked else 130
+    fzf = FakeFzf(picked, returncode)
+    with patch("tg.controllers.suspend") as suspend:
+        suspend.return_value.__enter__.return_value.call.side_effect = fzf.call
+        yield fzf
+
+
 def temp_speed_file(test: unittest.TestCase) -> str:
     folder = tempfile.TemporaryDirectory()
     path = os.path.join(folder.name, "player.json")
@@ -77,15 +118,14 @@ def voice(
     msg_id: int,
     downloaded: bool = True,
     kind: str = "messageVoiceNote",
-    prefix: int = 0,
 ) -> dict[str, Any]:
     file = {
         "id": msg_id * 10,
         "size": 10**6,
         "local": {
-            "path": f"/tmp/{msg_id}.oga" if downloaded or prefix else "",
+            "path": f"/tmp/{msg_id}.oga" if downloaded else "",
             "is_downloading_completed": downloaded,
-            "downloaded_prefix_size": prefix,
+            "downloaded_prefix_size": 0,
         },
     }
     content: dict[str, Any] = {"@type": kind, "is_listened": True}

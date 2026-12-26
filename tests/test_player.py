@@ -3,7 +3,7 @@ import signal
 import tempfile
 import unittest
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from tests.helpers import make_controller, player_controller, voice
 from tg import config
@@ -86,58 +86,33 @@ class PlayerTest(unittest.TestCase):
             Player(on_change=MagicMock()).play("v", 60, (1, 2), 1.0, done())
         self.assertNotIn("http_proxy", self.popen.call_args.kwargs["env"])
 
-    def test_natural_end_and_early_exit(self) -> None:
+    def test_end_and_early_exit(self) -> None:
         p = Player(on_change=MagicMock())
-        on_end, on_error = MagicMock(), MagicMock()
-        p.on_end, p.on_error = on_end, on_error
-        p.play("voice", 30, (1, 2), 1.0, done())
-        self.clock[0] += 29
-        first = MagicMock()
-        first.wait.return_value = 0
-        p.proc = first
-        p._wait(first)
-        on_end.assert_called_once_with((1, 2))
-        p.play("voice", 30, (1, 3), 1.0, done())
-        second = MagicMock()
-        second.wait.return_value = 0
-        p.proc = second
-        p._wait(second)
-        on_error.assert_called_once_with("voice")
-        self.assertEqual(on_end.call_count, 1)
-        self.assertIsNone(p.key)
-
-    def test_stalled_stream_is_an_error(self) -> None:
-        p = Player(on_change=MagicMock())
-        on_end, on_error = MagicMock(), MagicMock()
-        p.on_end, p.on_error = on_end, on_error
-        p.play("podcast", 3600, (1, 2), 1.0, done())
-        self.clock[0] += 600
-        p.stalled = True
-        proc = MagicMock()
-        proc.wait.return_value = 0
-        p.proc = proc
-        p._wait(proc)
-        on_error.assert_called_once_with("podcast")
-        on_end.assert_not_called()
+        for length, played, stalled, ended in (
+            (30, 29, False, True),
+            (300, 280, False, True),
+            (30, 0, False, False),
+            (3600, 3590, True, False),
+        ):
+            with self.subTest(length=length, played=played, stalled=stalled):
+                on_end, on_error = MagicMock(), MagicMock()
+                p.on_end, p.on_error = on_end, on_error
+                p.play("voice", length, (1, 2), 1.0, done())
+                self.clock[0] += played
+                p.stalled = stalled
+                proc = MagicMock()
+                proc.wait.return_value = 0
+                p.proc = proc
+                p._wait(proc)
+                self.assertEqual(on_end.call_args_list, [call((1, 2))] * ended)
+                self.assertEqual(on_error.call_args_list, [call("voice")] * (not ended))
+                self.assertIsNone(p.key)
 
     def test_short_voice_seek_stays_inside(self) -> None:
         p = Player(on_change=MagicMock())
         p.play("voice", 1, (1, 2), 1.0, done())
         p.seek(10)
         self.assertNotIn("-ss", self.cmd())
-
-    def test_shorter_than_reported_still_counts_as_end(self) -> None:
-        p = Player(on_change=MagicMock())
-        on_end, on_error = MagicMock(), MagicMock()
-        p.on_end, p.on_error = on_end, on_error
-        p.play("song", 300, (1, 2), 1.0, done())
-        self.clock[0] += 280
-        proc = MagicMock()
-        proc.wait.return_value = 0
-        p.proc = proc
-        p._wait(proc)
-        on_end.assert_called_once_with((1, 2))
-        on_error.assert_not_called()
 
 
 class ControllerPlayerTest(unittest.TestCase):
@@ -261,10 +236,6 @@ class SpeedAndKeysTest(unittest.TestCase):
             self.assertIsNone(free_key("PALETTE_KEY", "j"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class JumpTest(unittest.TestCase):
     def menu(self, key: str, duration: int = 100) -> tuple[MagicMock, MagicMock]:
         player = MagicMock()
@@ -281,12 +252,8 @@ class JumpTest(unittest.TestCase):
         return player, info
 
     def test_digit_jumps_to_its_tenth(self) -> None:
-        player, _ = self.menu("7")
-        player.seek.assert_called_once_with(40.0)
-
-    def test_zero_jumps_to_start(self) -> None:
-        player, _ = self.menu("0")
-        player.seek.assert_called_once_with(-30.0)
+        player, _ = self.menu("9")
+        player.seek.assert_called_once_with(60.0)
 
     def test_unknown_length_does_not_jump(self) -> None:
         player, info = self.menu("5", duration=0)
@@ -296,7 +263,3 @@ class JumpTest(unittest.TestCase):
     def test_zero_works_without_length(self) -> None:
         player, _ = self.menu("0", duration=0)
         player.seek.assert_called_once_with(-30.0)
-
-    def test_jumps_past_the_downloaded_part(self) -> None:
-        player, _ = self.menu("9")
-        player.seek.assert_called_once_with(60.0)

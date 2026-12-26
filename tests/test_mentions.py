@@ -127,7 +127,3 @@ class GroupMembersTest(unittest.TestCase):
         self.assertEqual(
             model.group_members({"type": {"@type": "chatTypePrivate"}}), []
         )
-
-
-if __name__ == "__main__":
-    unittest.main()

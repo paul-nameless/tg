@@ -2,7 +2,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from tests.helpers import row_text
+from tests.helpers import msg_view, row_text, text_msg
 from tg import config
 from tg.controllers import emoji_name, reaction_choices
 from tg.msg import MsgProxy
@@ -63,26 +63,9 @@ class ReactionsLineTest(unittest.TestCase):
 
 
 def long_msg_view(h: int, reactions: list[dict[str, Any]]) -> tuple[MsgView, MsgProxy]:
-    view = MsgView.__new__(MsgView)
-    view.h, view.w = h, 60
-    view.model = MagicMock()
-    view.model.users.get_user_label.return_value = "Bro"
-    view._get_flags = lambda msg_proxy: ""
-    msg = MsgProxy(
-        {
-            "@type": "message",
-            "id": 1,
-            "chat_id": 1,
-            "date": 0,
-            "sender_id": {},
-            "content": {
-                "@type": "messageText",
-                "text": {"text": "\n".join(str(i) for i in range(20))},
-            },
-            "interaction_info": {"reactions": {"reactions": reactions}},
-        }
-    )
-    return view, msg
+    text = "\n".join(str(i) for i in range(20))
+    info = {"reactions": {"reactions": reactions}}
+    return msg_view(h), MsgProxy(text_msg(text, interaction_info=info))
 
 
 class ReactionsInLongMsgTest(unittest.TestCase):
@@ -133,7 +116,3 @@ class InteractionUpdateTest(unittest.TestCase):
             5, 7, interaction_info=info
         )
         controller.render_msgs.assert_called_once()
-
-
-if __name__ == "__main__":
-    unittest.main()

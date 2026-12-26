@@ -300,7 +300,6 @@ class OpenChatTest(unittest.TestCase):
     @patch("tg.config.OPEN_AT_UNREAD", True)
     def test_browsing_hides_errors(self) -> None:
         self.model.load_unread.return_value = False
-        self.ctrl.show_chat = Controller.show_chat.__get__(self.ctrl)
         with patch.object(Controller, "render"):
             self.ctrl.show_chat()
         self.run_load()
@@ -355,7 +354,3 @@ class OpenChatTest(unittest.TestCase):
                 self.ctrl.unread_loading.clear()
                 handler[key](self.ctrl, 1)
                 self.model.jump_to_loaded_unread.assert_called_once_with(self.chat)
-
-
-if __name__ == "__main__":
-    unittest.main()

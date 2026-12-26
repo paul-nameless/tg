@@ -1,8 +1,7 @@
 import unittest
 from typing import Any
-from unittest.mock import MagicMock, patch
 
-from tests.helpers import make_controller
+from tests.helpers import fake_fzf, make_controller
 from tg.controllers import Controller, HandlerType
 
 
@@ -24,18 +23,11 @@ class PaletteTest(unittest.TestCase):
     def pick(self, picked: str) -> str | None:
         controller = make_controller()
 
-        def run(cmd: str) -> MagicMock:
-            src, out = cmd.split(" < ", 1)[1].split(" > ")
-            with open(src) as f:
-                self.rows = f.read()
-            with open(out, "w") as f:
-                f.write(picked)
-            return MagicMock(returncode=0 if picked else 130)
-
         handlers: dict[str, HandlerType] = HANDLERS
-        with patch("tg.controllers.suspend") as suspend:
-            suspend.return_value.__enter__.return_value.call.side_effect = run
-            return controller.run_command(handlers, "msg")
+        with fake_fzf(picked) as fzf:
+            result = controller.run_command(handlers, "msg")
+        self.rows = fzf.rows
+        return result
 
     def test_rows_show_name_keys_and_doc(self) -> None:
         self.pick("")
@@ -49,7 +41,3 @@ class PaletteTest(unittest.TestCase):
 
     def test_cancel_runs_nothing(self) -> None:
         self.assertIsNone(self.pick(""))
-
-
-if __name__ == "__main__":
-    unittest.main()

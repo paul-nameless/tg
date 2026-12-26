@@ -6,13 +6,13 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from tests.helpers import make_controller, row_text, text_msg
+from tests.helpers import fake_fzf, make_controller, msg_view, row_text, text_msg
 from tg import config
 from tg.buttons import Button, msg_buttons, picker_rows
 from tg.controllers import Controller
 from tg.msg import MsgProxy
 from tg.update_handlers import update_message_edited
-from tg.views import REACTION, MsgView, buttons_rows
+from tg.views import REACTION, buttons_rows
 
 NB = "\xa0"
 
@@ -116,11 +116,7 @@ class ButtonsRowsTest(unittest.TestCase):
             self.assertTrue(all(t == " " or t.startswith(NB) for t, _ in row))
 
     def test_buttons_survive_collapse(self) -> None:
-        view = MsgView.__new__(MsgView)
-        view.h, view.w = 30, 60
-        view.model = MagicMock()
-        view.model.users.get_user_label.return_value = "Bot"
-        view._get_flags = lambda msg_proxy: ""
+        view = msg_view(30)
         msg = bot_msg(INLINE, "\n".join(str(i) for i in range(20)))
         with patch.object(config, "MSG_MAX_LINES", 5):
             rows, _ = view._msg_rows(msg, False)
@@ -164,18 +160,12 @@ class PressTest(unittest.TestCase):
     def pick(self, picked: str, returncode: int = 0) -> tuple[MagicMock, MagicMock]:
         controller, mocks = controller_for(bot_msg(INLINE))
 
-        def run(cmd: str) -> MagicMock:
-            self.cmd = cmd
-            with open(cmd.rsplit("> ", 1)[1], "w") as out:
-                out.write(picked)
-            return MagicMock(returncode=returncode)
-
         with (
-            patch("tg.controllers.suspend") as suspend,
+            fake_fzf(picked, returncode) as fzf,
             patch.object(Controller, "_press") as press,
         ):
-            suspend.return_value.__enter__.return_value.call.side_effect = run
             controller.press_button()
+        self.cmd = fzf.cmd
         return mocks, press
 
     def test_picks_by_index(self) -> None:
@@ -253,7 +243,3 @@ class PressTest(unittest.TestCase):
         mocks.model.send_message.return_value = ""
         controller._press(msg, Button(0, "Menu", "send", "Menu", ""))
         mocks.model.send_message.assert_called_once_with("Menu")
-
-
-if __name__ == "__main__":
-    unittest.main()

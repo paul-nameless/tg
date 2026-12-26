@@ -5,8 +5,8 @@ from typing import Any
 from unittest import mock
 from unittest.mock import patch
 
-from tests.helpers import make_controller, text_msg
-from tg import controllers, utils, views
+from tests.helpers import fake_fzf, make_controller, text_msg
+from tg import utils, views
 from tg.input import Editor, emojis, scroll_line
 from tg.tdlib import ChatAction
 from tg.views import StatusView
@@ -100,13 +100,10 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(scroll_line(e, "", 40)[0], e.text)
 
     def test_scroll_line_counts_wide_chars(self) -> None:
-        utils.EMOJI_CLUSTERS = True
-        try:
+        with patch.object(utils, "EMOJI_CLUSTERS", True):
             thumbs = "\U0001f44d"
             self.assertEqual(scroll_line(ed(thumbs * 5), "", 7), (thumbs * 3, 6))
             self.assertEqual(scroll_line(ed(thumbs * 5, 0), "", 7), (thumbs * 3, 0))
-        finally:
-            utils.EMOJI_CLUSTERS = False
 
 
 class FakeWin:
@@ -247,13 +244,14 @@ class TypeMsgTest(unittest.TestCase):
         self.view = mock.Mock()
         self.ctrl = make_controller(model=self.model, tg=self.tg, view=self.view)
         self.history: list[str] = []
+        self.member_picker: Any = None
 
     def type_msg(self, result: str | None) -> str | None:
         def get_input(
             prefix: str, editor: Editor, pick: Any, pick_member: Any
         ) -> str | None:
             self.history = editor.history
-            self.pick_member = pick_member
+            self.member_picker = pick_member
             return result
 
         self.view.status.get_input.side_effect = get_input
@@ -274,23 +272,11 @@ class TypeMsgTest(unittest.TestCase):
         )
 
     def pick(self, output: str) -> str:
-        def call(cmd: str) -> None:
-            with open(cmd.rsplit("> ", 1)[1], "w") as out:
-                out.write(output)
-
-        fake = mock.MagicMock()
-        fake.return_value.__enter__.return_value.call.side_effect = call
-        with patch.object(controllers, "suspend", fake):
+        with fake_fzf(output):
             return self.ctrl.pick_emoji()
 
-    def pick_member(self, output: str) -> str:
-        def call(cmd: str) -> None:
-            with open(cmd.rsplit("> ", 1)[1], "w") as out:
-                out.write(output)
-
-        fake = mock.MagicMock()
-        fake.return_value.__enter__.return_value.call.side_effect = call
-        with patch.object(controllers, "suspend", fake):
+    def picked_member(self, output: str) -> str:
+        with fake_fzf(output):
             return self.ctrl.pick_member()
 
     def test_pick_member(self) -> None:
@@ -299,23 +285,23 @@ class TypeMsgTest(unittest.TestCase):
             5: {"first_name": "Bob", "usernames": {"active_usernames": ["bob"]}},
             6: {"first_name": "Ann", "last_name": "Lee"},
         }[user_id]
-        self.assertEqual(self.pick_member("5\tBob\t@bob\n"), "@bob ")
+        self.assertEqual(self.picked_member("5\tBob\t@bob\n"), "@bob ")
         self.assertEqual(self.ctrl.mentions, {})
-        self.assertEqual(self.pick_member("6\tAnn Lee\t\n"), "Ann Lee ")
+        self.assertEqual(self.picked_member("6\tAnn Lee\t\n"), "Ann Lee ")
         self.assertEqual(self.ctrl.mentions, {"Ann Lee": 6})
-        self.assertEqual(self.pick_member("an\n"), "@an")
-        self.assertEqual(self.pick_member(""), "")
+        self.assertEqual(self.picked_member("an\n"), "@an")
+        self.assertEqual(self.picked_member(""), "")
 
     def test_pick_member_without_members(self) -> None:
         self.model.group_members.return_value = []
-        self.assertEqual(self.pick_member("5\tBob\t@bob\n"), "")
+        self.assertEqual(self.picked_member("5\tBob\t@bob\n"), "")
 
     def test_member_picker_only_in_groups(self) -> None:
         self.type_msg("hi")
-        self.assertIsNone(self.pick_member)
+        self.assertIsNone(self.member_picker)
         self.model.chats.chats = [{"type": {"@type": "chatTypeBasicGroup"}}]
         self.type_msg("hi")
-        self.assertEqual(self.pick_member, self.ctrl.pick_member)
+        self.assertEqual(self.member_picker, self.ctrl.pick_member)
 
     def test_pick_emoji(self) -> None:
         self.assertEqual(self.pick("\U0001f44d\tthumbs up sign\n"), "\U0001f44d")
@@ -330,7 +316,3 @@ class EmojisTest(unittest.TestCase):
         self.assertIn("\u2764\ufe0f", found)
         self.assertIn("\U0001f44d", found)
         self.assertEqual(len(found), len(set(found)))
-
-
-if __name__ == "__main__":
-    unittest.main()

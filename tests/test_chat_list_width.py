@@ -26,7 +26,3 @@ class ChatListWidthTest(unittest.TestCase):
 
     def test_hidden_list(self) -> None:
         self.assertEqual(chat_size(25, shown=False), 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

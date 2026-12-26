@@ -134,7 +134,3 @@ class HelpTest(unittest.TestCase):
     def test_sorted_by_key(self) -> None:
         rows = Controller.help_rows(chat_handler)
         self.assertEqual(rows, sorted(rows, key=lambda row: row[0]))
-
-
-if __name__ == "__main__":
-    unittest.main()

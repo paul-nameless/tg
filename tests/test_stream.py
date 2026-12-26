@@ -233,7 +233,3 @@ class ReadableTest(unittest.TestCase):
         self.assertEqual(readable(state, 1500), ("/p", 0))
         self.assertEqual(readable(file_state("", 0, 500), 0), ("", 0))
         self.assertEqual(readable(file_state("/f", done=True), 100), ("/f", SIZE - 100))
-
-
-if __name__ == "__main__":
-    unittest.main()

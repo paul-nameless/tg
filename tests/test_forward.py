@@ -41,7 +41,3 @@ class ForwardTest(unittest.TestCase):
             self.ctrl.forward_to_chat()
         pick.assert_not_called()
         self.tg.forward_messages.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

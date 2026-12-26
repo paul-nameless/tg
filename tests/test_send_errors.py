@@ -138,7 +138,3 @@ class DeletePromptTest(unittest.TestCase):
                     self.assertEqual(ctrl.tg.delete_chat_history.called, deleted)
                     is_group = chat_type == ChatType.chatTypeSupergroup
                     self.assertEqual(ctrl.tg.leave_chat.called, deleted and is_group)
-
-
-if __name__ == "__main__":
-    unittest.main()

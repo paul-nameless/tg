@@ -121,7 +121,3 @@ class WindowTest(unittest.TestCase):
         while 7 in self.model.detached:
             self.model._load_newer(7)
         self.assertNotIn("stale", self.model.msgs.msgs[7][990])
-
-
-if __name__ == "__main__":
-    unittest.main()

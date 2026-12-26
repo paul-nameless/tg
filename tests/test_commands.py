@@ -148,7 +148,3 @@ class RegisterTest(unittest.TestCase):
             self.assertEqual(controllers.msg_handler["tz"].__name__, "zz_test_cmd")
             self.assertNotIn("next_pinned_msg", controllers.unbound_msg_commands)
         controllers.views.MULTICHAR_KEYBINDINGS.remove("tz")
-
-
-if __name__ == "__main__":
-    unittest.main()

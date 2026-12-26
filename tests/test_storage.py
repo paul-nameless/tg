@@ -2,9 +2,14 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, call, patch
 
-from tests.helpers import make_controller
+from tests.helpers import fake_fzf, make_controller
 from tg import config, storage
-from tg.controllers import Controller, chat_handler, msg_handler
+from tg.controllers import (
+    chat_handler,
+    msg_handler,
+    unbound_chat_commands,
+    unbound_msg_commands,
+)
 from tg.msg import MsgProxy
 from tg.tdlib import Tdlib
 from tg.update_handlers import update_file
@@ -46,76 +51,53 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(storage.size_label(0), "0B")
 
 
-def controller(answer: str | None, picked: str) -> tuple[Controller, MagicMock, Any]:
-    tg = MagicMock()
-    tg.get_storage_statistics.return_value.error = False
-    tg.get_storage_statistics.return_value.update = stats()
-    view = MagicMock()
-    view.status.get_input.return_value = answer
-    ctrl = make_controller(
-        tg=tg, view=view, present_info=MagicMock(), present_error=MagicMock()
-    )
-
-    def call(cmd: str) -> None:
-        out = cmd.rsplit("> ", 1)[1]
-        with open(out, "w") as f:
-            f.write(picked)
-
-    suspended = MagicMock()
-    suspended.__enter__.return_value.call.side_effect = call
-    patcher = patch("tg.controllers.suspend", return_value=suspended)
-    patcher.start()
-    return ctrl, tg, patcher
-
-
 class StorageUsageTest(unittest.TestCase):
+    def pick(self, picked: str, answer: str = "y", slow: bool = False) -> Any:
+        tg = MagicMock()
+        tg.get_storage_statistics.return_value.error = False
+        tg.get_storage_statistics.return_value.update = stats()
+        if slow:
+            tg.get_storage_statistics.return_value.wait.side_effect = TimeoutError
+        view = MagicMock()
+        view.status.get_input.return_value = answer
+        ctrl = make_controller(
+            tg=tg, view=view, present_info=MagicMock(), present_error=MagicMock()
+        )
+        with fake_fzf(picked):
+            ctrl.storage_usage()
+        return ctrl
+
     def test_clear_picked_type_after_yes(self) -> None:
-        ctrl, tg, patcher = controller("y", "Music\tMusic ...")
-        ctrl.storage_usage()
-        patcher.stop()
-        tg.optimize_storage.assert_called_once_with(
+        ctrl = self.pick("Music\tMusic ...")
+        ctrl.tg.optimize_storage.assert_called_once_with(
             0, ttl=0, count=0, immunity_delay=0, file_types=["fileTypeAudio"]
         )
 
     def test_clear_everything(self) -> None:
-        ctrl, tg, patcher = controller("y", "all\tClear entire cache")
-        ctrl.storage_usage()
-        patcher.stop()
-        kwargs = tg.optimize_storage.call_args.kwargs
+        ctrl = self.pick("all\tClear entire cache")
+        kwargs = ctrl.tg.optimize_storage.call_args.kwargs
         self.assertEqual(
             set(kwargs["file_types"]),
             {t for _, _, types, _ in storage.usage(stats()) for t in types},
         )
 
     def test_unknown_pick_clears_nothing(self) -> None:
-        ctrl, tg, patcher = controller("y", "vid")
-        ctrl.storage_usage()
-        patcher.stop()
-        tg.optimize_storage.assert_not_called()
+        self.pick("vid").tg.optimize_storage.assert_not_called()
 
     def test_slow_stats_show_an_error(self) -> None:
-        ctrl, tg, patcher = controller("y", "all")
-        tg.get_storage_statistics.return_value.wait.side_effect = TimeoutError
-        error = MagicMock()
-        ctrl.present_error = error
-        ctrl.storage_usage()
-        patcher.stop()
-        error.assert_called_once()
-        tg.optimize_storage.assert_not_called()
+        ctrl = self.pick("all", slow=True)
+        ctrl.present_error.assert_called_once()
+        ctrl.tg.optimize_storage.assert_not_called()
 
     def test_enter_keeps_cache(self) -> None:
-        ctrl, tg, patcher = controller("", "Music\tMusic ...")
-        ctrl.storage_usage()
-        patcher.stop()
-        tg.optimize_storage.assert_not_called()
+        ctrl = self.pick("Music\tMusic ...", answer="")
+        ctrl.tg.optimize_storage.assert_not_called()
 
     def test_in_both_palettes(self) -> None:
-        from tg.controllers import unbound_chat_commands, unbound_msg_commands
-
         self.assertIn("storage_usage", unbound_chat_commands)
         self.assertIn("storage_usage", unbound_msg_commands)
-        self.assertNotIn("storage_usage", [f.__name__ for f in chat_handler.values()])
-        self.assertNotIn("storage_usage", [f.__name__ for f in msg_handler.values()])
+        for handlers in (chat_handler, msg_handler):
+            self.assertNotIn("storage_usage", [f.__name__ for f in handlers.values()])
 
 
 class LimitCacheTest(unittest.TestCase):
@@ -152,27 +134,6 @@ class OptimizeStorageTest(unittest.TestCase):
 
 
 class ForgetFileTest(unittest.TestCase):
-    def test_deleted_file_is_no_longer_downloaded(self) -> None:
-        audio = {
-            "id": 7,
-            "content": {
-                "@type": "messageAudio",
-                "audio": {
-                    "audio": {
-                        "id": 70,
-                        "local": {"path": "/x.mp3", "is_downloading_completed": True},
-                    }
-                },
-            },
-        }
-        controller = MagicMock()
-        controller.model.downloads = {}
-        controller.model.msgs.msgs = {5: {7: audio}}
-        local = {"path": "", "is_downloading_completed": False}
-        update_file(controller, {"file": {"id": 70, "local": local}})
-        self.assertFalse(MsgProxy(audio).is_downloaded)
-        controller.render_msgs_of.assert_called_once_with(5)
-
     def test_odd_msgs_do_not_stop_the_sweep(self) -> None:
         sticker = {"id": 6, "content": {"@type": "messageSticker", "sticker": {}}}
         audio = {
@@ -193,6 +154,7 @@ class ForgetFileTest(unittest.TestCase):
         local = {"path": "", "is_downloading_completed": False}
         update_file(controller, {"file": {"id": 70, "local": local}})
         self.assertFalse(MsgProxy(audio).is_downloaded)
+        controller.render_msgs_of.assert_called_once_with(5)
 
     def test_download_in_unloaded_chat_checks_the_cache(self) -> None:
         controller = MagicMock()
@@ -216,7 +178,3 @@ class ForgetFileTest(unittest.TestCase):
         local = {"path": "/v.oga", "is_downloading_completed": True}
         update_file(controller, {"file": {"id": 70, "local": local}})
         controller.limit_cache.assert_called_once_with()
-
-
-if __name__ == "__main__":
-    unittest.main()

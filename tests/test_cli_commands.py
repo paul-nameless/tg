@@ -326,7 +326,7 @@ class ResolveTest(unittest.TestCase):
     def test_ids_and_titles(self) -> None:
         self.assertEqual(self.resolve("2"), 2)
         self.assertEqual(self.resolve("team"), 1)
-        self.assertEqual(self.resolve("STRASSE".lower().replace("ss", "ß")), 3)
+        self.assertEqual(self.resolve("STRASSE"), 3)
         self.assertEqual(self.resolve("me"), ME)
 
     def test_not_found(self) -> None:
@@ -641,10 +641,6 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('"stale":true', out)
         self.assertIn("stale", err)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class WatchSession(FakeSession):

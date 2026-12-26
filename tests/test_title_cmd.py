@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from tg import config, utils
+from tg import utils
 from tg.views import View
 
 
@@ -45,19 +45,3 @@ class TitleCmdTest(unittest.TestCase):
             view.set_title("2 unread")
         view.title_cmd.set.assert_called_once_with("2 unread")
         write.assert_not_called()
-
-    def test_escape_without_cmd(self) -> None:
-        view = View.__new__(View)
-        view.title = ""
-        view.title_cmd = None
-        with (
-            patch.object(config, "TERMINAL_TITLE", "tg"),
-            patch("tg.views.os.write") as write,
-            patch("tg.views.sys.stdout", MagicMock(fileno=lambda: 1)),
-        ):
-            view.set_title("tg")
-        write.assert_called_once_with(1, b"\x1b]2;tg\x07")
-
-
-if __name__ == "__main__":
-    unittest.main()

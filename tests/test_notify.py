@@ -96,7 +96,3 @@ class QuietNotifyTest(unittest.TestCase):
             [sys.executable, "-c", code], capture_output=True, text=True, check=True
         )
         self.assertEqual((proc.stdout, proc.stderr), ("", ""))
-
-
-if __name__ == "__main__":
-    unittest.main()

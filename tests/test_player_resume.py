@@ -157,7 +157,3 @@ class SavedMsgTest(unittest.TestCase):
         play.assert_not_called()
         self.assertIsNotNone(ctrl.resume)
         error.assert_called_once()
-
-
-if __name__ == "__main__":
-    unittest.main()
