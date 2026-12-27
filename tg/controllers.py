@@ -48,7 +48,6 @@ from tg.utils import (
     get_video_resolution,
     get_waveform,
     humanize_duration,
-    is_no,
     is_yes,
     notify,
     parse_size,
@@ -1523,7 +1522,7 @@ class Controller:
             resp = self.view.status.get_input(
                 "Are you sure you want to leave this group/channel?[y/N]"
             )
-            if is_no(resp or ""):
+            if not resp or not is_yes(resp):
                 return self.present_info("Not leaving group/channel")
             self.tg.leave_chat(chat["id"])
             self.tg.delete_chat_history(
@@ -1534,7 +1533,7 @@ class Controller:
         resp = self.view.status.get_input(
             "Are you sure you want to delete the chat?[y/N]"
         )
-        if is_no(resp or ""):
+        if not resp or not is_yes(resp):
             return self.present_info("Not deleting chat")
 
         is_revoke = False
