@@ -17,7 +17,7 @@ from typing import Any, Protocol, TypeVar
 
 from telegram.utils import AsyncResult
 
-from tg import colors, commands, config, storage, views
+from tg import avatar, colors, commands, config, storage, views
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.hooks import Hooks
 from tg.input import Editor, emojis
@@ -221,9 +221,16 @@ class Controller:
             text += "\nMembers:\n" + "\n".join(
                 f"  {name} {handle}".rstrip() for _, name, handle in members
             )
+        self.show_info(text, chat.get("photo"))
 
+    def show_info(self, text: str, photo: dict[str, Any] | None) -> None:
+        """Show info in the pager, below the photo if AVATAR_CMD draws one"""
+        path = self.model.photo_path(photo) if config.AVATAR_CMD else ""
         with suspend(self.view) as s:
-            s.run_with_input(config.VIEW_TEXT_CMD, text)
+            if path:
+                text = avatar.show(path, text)
+            if text:
+                s.run_with_input(config.VIEW_TEXT_CMD, text)
 
     @bind(msg_handler, ["u"])
     def show_user_info(self) -> None:
@@ -231,12 +238,8 @@ class Controller:
         msg = MsgProxy(self.model.current_msg)
         user_id = msg.sender_id
         info = self.model.get_user_info(user_id)
-
-        with suspend(self.view) as s:
-            s.run_with_input(
-                config.VIEW_TEXT_CMD,
-                "\n".join(f"{k}: {v}" for k, v in info.items() if v),
-            )
+        text = "\n".join(f"{k}: {v}" for k, v in info.items() if v)
+        self.show_info(text, self.model.sender_photo(user_id))
 
     @bind(msg_handler, ["O"])
     def save_file_in_folder(self) -> None:

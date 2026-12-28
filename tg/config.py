@@ -48,6 +48,8 @@ CACHE_SIZE: str | None = "5GB"
 NOTIFY_CMD = "terminal-notifier -title {title} -subtitle {subtitle} -message {msg} -appIcon {icon_path}"
 
 VIEW_TEXT_CMD = "less"
+AVATAR_CMD: str | None = None
+AVATAR_ROWS = 12
 FZF = "fzf --layout=reverse"
 BUTTON_FZF_OPTS = (
     "--layout=reverse --border=rounded --prompt='number or search, Enter › '"

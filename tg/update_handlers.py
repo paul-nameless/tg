@@ -148,6 +148,11 @@ def update_chat_title(controller: Controller, update: dict[str, Any]) -> None:
         controller.refresh_current_chat(current_chat_id, chat_id)
 
 
+@update_handler("updateChatPhoto")
+def update_chat_photo(controller: Controller, update: dict[str, Any]) -> None:
+    controller.model.chats.update_chat(update["chat_id"], photo=update.get("photo"))
+
+
 @update_handler("updateUnreadChatCount")
 def update_unread_chat_count(controller: Controller, update: dict[str, Any]) -> None:
     if update["chat_list"].get("@type") == "chatListMain":

@@ -1,5 +1,6 @@
 import base64
 import logging
+import os
 import shutil
 import sys
 import time
@@ -8,7 +9,7 @@ from collections.abc import Callable, Iterable
 from threading import Lock, RLock, Thread, Timer
 from typing import Any, ClassVar
 
-from tg import config
+from tg import avatar, config
 from tg.msg import MsgProxy
 from tg.tdlib import (
     ChatAction,
@@ -41,6 +42,7 @@ WINDOW = 50
 PINS_TIMEOUT = 5
 UNREAD_TIMEOUT = 5
 MEMBERS_TIMEOUT = 5
+AVATAR_TIMEOUT = 5
 UNREAD_PAGES = 5
 PINS_PAGES = 5
 
@@ -782,6 +784,32 @@ class Model:
         user_info = self.get_user_info(user_id)
 
         return {**user_info, "State": state, "Encryption Key": hex_key}
+
+    def sender_photo(self, sender_id: int) -> dict[str, Any] | None:
+        """Photo of a msg sender, who is a user or a chat"""
+        if sender_id > 0:
+            return self.users.get_user(sender_id).get("profile_photo")
+        chats = [*self.chats.chats, *self.chats.inactive_chats.values()]
+        return next((c.get("photo") for c in chats if c["id"] == sender_id), None)
+
+    def photo_path(self, photo: dict[str, Any] | None) -> str:
+        """Path of a user's or chat's photo, downloaded if it is not there yet"""
+        file = avatar.photo_file(photo)
+        local = file.get("local") or {}
+        path = local.get("path") or ""
+        if local.get("is_downloading_completed") and os.path.isfile(path):
+            return path
+        if not file.get("id"):
+            return ""
+        result = self.tg.download_file(file["id"], priority=32, synchronous=True)
+        try:
+            result.wait(timeout=AVATAR_TIMEOUT)
+        except TimeoutError:
+            return ""
+        local = result_update(result).get("local") or {}
+        if not local.get("is_downloading_completed"):
+            return ""
+        return local.get("path") or ""
 
     def get_chat_info(self, chat: dict[str, Any]) -> dict[str, Any]:
         chat_type = get_chat_type(chat)

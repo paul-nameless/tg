@@ -307,6 +307,18 @@ BUTTON_FZF_OPTS = (
 # collapse longer messages unless selected, None shows them in full
 MSG_MAX_LINES = 10
 
+# command that draws the photo of a chat (`c`) or of a msg sender (`u`) in
+# the terminal, above the info; what does not fit on the screen goes to the
+# pager after a key press (`q` closes). {cols}x{rows} is the space for it:
+# the width of the terminal and AVATAR_ROWS, at most half of its height.
+# The command has to draw from the top left corner. chafa picks what the
+# terminal can show (kitty, iTerm2, sixel, or plain characters elsewhere):
+# AVATAR_CMD = "chafa --size {cols}x{rows} {file_path}"
+# or with kitty's own tool:
+# AVATAR_CMD = "kitten icat --align left --place {cols}x{rows}@0x0 {file_path}"
+AVATAR_CMD = None
+AVATAR_ROWS = 10
+
 # reshape Arabic/Persian text for terminals without BiDi support (needs tg[rtl])
 RTL_RESHAPE = False
 
