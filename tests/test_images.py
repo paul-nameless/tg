@@ -229,6 +229,7 @@ class PrepareTest(ImagesCase):
             self.work()
             self.images.on_file(file(1))
         self.assertEqual(self.download.call_count, images.MAX_TRIES)
+        self.assertEqual(self.ready.call_count, images.MAX_TRIES)
 
     def test_every_msg_with_the_photo_knows_it_is_downloaded(self) -> None:
         first, second = (photo(sizes=((800, 600),)) for _ in range(2))
@@ -240,6 +241,10 @@ class PrepareTest(ImagesCase):
         for content in (first, second):
             self.find(content)
             self.assertTrue(MsgProxy(msg(content)).is_downloaded)
+        self.ready.reset_mock()
+        self.images.end()
+        self.images.end()
+        self.ready.assert_called_once_with()
         gone = file(1)
         self.images.on_file(gone)
         third = photo(sizes=((800, 600),))

@@ -210,6 +210,7 @@ class Images:
         self.wanted: dict[int, Want] = {}
         self.failures: Counter[int] = Counter()
         self.downloaded: dict[int, dict[str, Any]] = {}
+        self.marked = False
         self.frame: set[int] = set()
         self.last_frame: set[int] = set()
         self.shown: set[int] = set()
@@ -238,6 +239,9 @@ class Images:
             for slot, thumb in self.later:
                 self._send(slot, thumb)
             self.later = []
+            if self.marked:
+                self.marked = False
+                self.on_ready()
 
     def find(self, msg: MsgProxy, width: int, height: int) -> tuple[int, Size] | None:
         """File id and cells of the picture to draw in a pane of this size,
@@ -251,8 +255,10 @@ class Images:
             return None
         with self.lock:
             for still in found:
-                if local := self.downloaded.get(still.file["id"]):
+                local = self.downloaded.get(still.file["id"])
+                if local and not downloaded_path(still.file):
                     still.file["local"] = local
+                    self.marked = True
             options = [s for s in found if self.failures[s.file["id"]] < MAX_TRIES]
             if options:
                 still = self._pick(options, cols, rows)
@@ -321,6 +327,7 @@ class Images:
         with self.lock:
             self.failures[file_id] += 1
             self.wanted.pop(file_id, None)
+        self.on_ready()
 
     def _work(self) -> None:
         while True:
@@ -332,7 +339,6 @@ class Images:
                     return
                 log.warning("No thumbnail for file_id=%s", file_id, exc_info=True)
                 self._fail(file_id)
-                self.on_ready()
 
     def _make(self, file_id: int) -> None:
         with self.lock:
@@ -353,6 +359,7 @@ class Images:
         data = self.converter.convert(path, *thumb.size, want.is_round)
         with self.lock:
             want.busy = False
+            self.failures.pop(file_id, None)
             self.thumbs[file_id] = thumb._replace(data=data)
             self.thumbs.move_to_end(file_id)
             if (want.box, want.cell) == (thumb.box, thumb.cell):

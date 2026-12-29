@@ -49,7 +49,8 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
             stop()
 
     def stop_later() -> None:
-        stop_signal_handler(signal.SIGTSTP, None)
+        with utils.SCREEN_LOCK:
+            stop_signal_handler(signal.SIGTSTP, None)
 
     def stop() -> None:
         suspended = curses.isendwin()
