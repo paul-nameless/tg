@@ -10,6 +10,7 @@ import random
 import re
 import select
 import shlex
+import shutil
 import struct
 import subprocess
 import sys
@@ -569,6 +570,11 @@ def wrap_spans(spans: list[Span], width: int) -> list[list[Span]]:
         row_width += char_len
     rows.append(row)
     return [_join_spans(r) for r in rows]
+
+
+def is_less(cmd: str) -> bool:
+    path = shutil.which(cmd.split()[0]) if cmd.strip() else None
+    return path is not None and os.path.basename(os.path.realpath(path)) == "less"
 
 
 def copy_to_clipboard(text: str) -> None:

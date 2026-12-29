@@ -61,7 +61,7 @@ class EscapeUsernamesTest(unittest.TestCase):
 class ChatInfoMembersTest(unittest.TestCase):
     def test_lists_members_and_counts_the_rest(self) -> None:
         model = MagicMock()
-        model.chats.chats = [{"type": {"@type": "chatTypeBasicGroup"}}]
+        model.chats.chats = [{"id": -1, "type": {"@type": "chatTypeBasicGroup"}}]
         model.current_chat = 0
         model.get_chat_info.return_value = {"Group": "3 members"}
         model.group_members.return_value = list(range(2, 60))
@@ -70,6 +70,7 @@ class ChatInfoMembersTest(unittest.TestCase):
             "usernames": {"active_usernames": ["bob"] if user_id == 2 else []},
         }
         ctrl = make_controller(model=model)
+        ctrl.view.msgs.images.enabled = False
         shown = MagicMock()
         with patch.object(controllers, "suspend") as suspend:
             suspend.return_value.__enter__.return_value = shown

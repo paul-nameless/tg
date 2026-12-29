@@ -4,12 +4,15 @@ import fcntl
 import logging
 import math
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import termios
 import threading
 from collections import Counter, OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from queue import SimpleQueue
@@ -32,6 +35,9 @@ MARKS = (
     "\u06d9\u06da\u06db\u06dc\u06df\u06e0\u06e1\u06e2"
 )
 IDS = range(16, 56)
+PROFILE_ID = 56
+PROFILE_SIZE = 640
+PROFILE_TIMEOUT = 1
 TERMINAL_BYTES = 32 * 1024 * 1024
 KEEP = 60
 CELL = (10, 20)
@@ -169,6 +175,23 @@ def delete(image_id: int) -> str:
     return f"\x1b_Ga=d,d=I,i={image_id},q=2\x1b\\"
 
 
+def profile_rows(thumb: Thumb) -> str:
+    cols, rows = thumb.box
+    color = f"\x1b[38;5;{PROFILE_ID}m"
+    return "".join(f"{color}{cells(row, cols)}\x1b[m\n" for row in range(rows))
+
+
+@contextmanager
+def profile_screen(thumb: Thumb) -> Generator[None, None, None]:
+    """Screen of its own for a pager with this picture: kitty keeps pictures per
+    screen and drops them when a program switches to the other one"""
+    utils.write_terminal(f"\x1b[?1049h\x1b[2J\x1b[H{transmit(PROFILE_ID, thumb)}")
+    try:
+        yield
+    finally:
+        utils.write_terminal(f"{delete(PROFILE_ID)}\x1b[?1049l")
+
+
 def cell_size() -> Size:
     try:
         size = fcntl.ioctl(sys.stdout.fileno(), termios.TIOCGWINSZ, bytes(8))
@@ -277,6 +300,25 @@ class Images:
                     self.thumbs.move_to_end(file_id)
                     return file_id, thumb.box
             return None
+
+    def profile(self, photo: dict[str, Any] | None) -> Thumb | None:
+        """Photo of a user or chat, None if there is none or it takes too long"""
+        size = shutil.get_terminal_size()
+        rows = min(config.IMAGE_ROWS, size.lines // 2, len(MARKS))
+        cols = min(size.columns * 3 // 4, len(MARKS))
+        if not self.enabled or not photo or rows < 1 or cols < 1:
+            return None
+        cell = cell_size()
+        thumb = Thumb(b"", fit(PROFILE_SIZE, PROFILE_SIZE, cols, rows, cell), cell)
+        result = self.tg.download_file(photo["big"]["id"], PRIORITY, synchronous=True)
+        try:
+            result.wait(PROFILE_TIMEOUT)
+            path = downloaded_path(result_update(result))
+            data = self.converter.convert(path, *thumb.size, False, PROFILE_TIMEOUT)
+        except (OSError, convert.ConvertError, subprocess.TimeoutExpired):
+            log.warning("No profile photo", exc_info=True)
+            return None
+        return thumb._replace(data=data)
 
     def _pick(self, options: list[Still], cols: int, rows: int) -> Still:
         largest = options[-1]

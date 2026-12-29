@@ -783,6 +783,13 @@ class Model:
 
         return {**user_info, "State": state, "Encryption Key": hex_key}
 
+    def profile_photo(self, sender_id: int) -> dict[str, Any] | None:
+        if sender_id > 0:
+            return self.users.get_user(sender_id).get("profile_photo")
+        result = self.tg.get_chat(sender_id)
+        result.wait()
+        return result_update(result).get("photo")
+
     def get_chat_info(self, chat: dict[str, Any]) -> dict[str, Any]:
         chat_type = get_chat_type(chat)
         if chat_type is None:

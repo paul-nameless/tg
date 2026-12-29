@@ -60,7 +60,14 @@ class Converter:
         self.running: set[subprocess.Popen] = set()
         self.closed = False
 
-    def convert(self, path: str, width: int, height: int, is_round: bool) -> bytes:
+    def convert(
+        self,
+        path: str,
+        width: int,
+        height: int,
+        is_round: bool,
+        timeout: float | None = None,
+    ) -> bytes:
         """zlib-compressed RGBA pixels of a canvas of this size"""
         with open(path, "rb") as f:
             picture = f.read(MAX_BYTES + 1)
@@ -70,7 +77,7 @@ class Converter:
         proc = self._start(command(demuxer, width, height, is_round))
         with proc:
             try:
-                pixels, errors = proc.communicate(picture, timeout=TIMEOUT)
+                pixels, errors = proc.communicate(picture, timeout=timeout or TIMEOUT)
             finally:
                 proc.kill()
                 with self.lock:

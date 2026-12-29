@@ -48,7 +48,7 @@ To use tg, you'll need to have the following installed:
 ## Optional dependencies
 
 - [terminal-notifier](https://github.com/julienXX/terminal-notifier) - for Mac (used by default). You can change it to [dunst](https://github.com/dunst-project/dunst) for Linux or any other notifications program (see `NOTIFY_CMD` in configuration)
-- [ffmpeg](https://ffmpeg.org/) - to record voice msgs, upload videos and show thumbnails in chats. Thumbnails also need a terminal that draws kitty graphics placeholders: kitty, Ghostty or Gatito. `SHOW_IMAGES = False` turns them off.
+- [ffmpeg](https://ffmpeg.org/) - to record voice msgs, upload videos, show thumbnails in chats and photos in chat and user info (`c`, `u`; only with `less`). Pictures also need a terminal that draws kitty graphics placeholders: kitty, Ghostty or Gatito. `SHOW_IMAGES = False` turns them off.
 - [tdlib](https://tdlib.github.io/td/build.html?language=Python) - only if the TDLib bundled with python-telegram doesn't work on your platform. Build it and set `TDLIB_PATH` in config (or `PYTHON_TELEGRAM_TDLIB_PATH` env var). Homebrew's `tdlib` is too old.
 - to open `stickers` and `animated` ones (thumbnail preview) you need to set in mailcap appropriate handler and have app which will open `webp` file:
   ```ini

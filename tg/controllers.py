@@ -17,7 +17,7 @@ from typing import Any, Protocol, TypeVar
 
 from telegram.utils import AsyncResult
 
-from tg import colors, commands, config, storage, views
+from tg import colors, commands, config, images, storage, views
 from tg.buttons import Button, clean, msg_buttons, picker_rows
 from tg.hooks import Hooks
 from tg.input import Editor, emojis
@@ -51,6 +51,7 @@ from tg.utils import (
     get_video_resolution,
     get_waveform,
     humanize_duration,
+    is_less,
     is_yes,
     notify,
     parse_size,
@@ -222,9 +223,22 @@ class Controller:
             text += "\nMembers:\n" + "\n".join(
                 f"  {name} {handle}".rstrip() for _, name, handle in members
             )
+        self.show_info(text, chat["id"])
 
+    def show_info(self, text: str, sender_id: int) -> None:
+        cmd = config.VIEW_TEXT_CMD
+        thumb = None
+        if self.view.msgs.images.enabled and is_less(cmd):
+            photo = self.model.profile_photo(sender_id)
+            thumb = self.view.msgs.images.profile(photo)
         with suspend(self.view) as s:
-            s.run_with_input(config.VIEW_TEXT_CMD, text)
+            if not thumb:
+                s.run_with_input(cmd, text)
+                return
+            lines = (views.CONTROL_RE.sub(" ", line) for line in text.split("\n"))
+            text = images.profile_rows(thumb) + "\n".join(lines)
+            with images.profile_screen(thumb):
+                s.run_with_input(f"LESSUTFCHARDEF=10EEEE:p {cmd} -RX", text)
 
     @bind(msg_handler, ["u"])
     def show_user_info(self) -> None:
@@ -232,12 +246,8 @@ class Controller:
         msg = MsgProxy(self.model.current_msg)
         user_id = msg.sender_id
         info = self.model.get_user_info(user_id)
-
-        with suspend(self.view) as s:
-            s.run_with_input(
-                config.VIEW_TEXT_CMD,
-                "\n".join(f"{k}: {v}" for k, v in info.items() if v),
-            )
+        text = "\n".join(f"{k}: {v}" for k, v in info.items() if v)
+        self.show_info(text, user_id)
 
     @bind(msg_handler, ["O"])
     def save_file_in_folder(self) -> None:
