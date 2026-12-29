@@ -293,9 +293,6 @@ def update_file(controller: Controller, update: dict[str, Any]) -> None:
             controller.model.downloads.pop(file_id, None)
         return
     proxy = MsgProxy(msg)
-    if proxy.file_id != file_id:
-        controller.model.downloads.pop(file_id, None)
-        return
     proxy.local = local
     controller.render_msgs_of(chat_id)
     if proxy.is_downloaded:

@@ -1007,7 +1007,7 @@ class MsgView:
         self.x = 0
         self.win = Win(self.stdscr.subwin(self.h, self.w, 0, self.x), self.stdscr)
         self._refresh = self.win.refresh
-        self.images = images.Images(model.tg, model.downloads)
+        self.images = images.Images(model.tg)
         self.states = {
             "messageSendingStateFailed": "failed",
             "messageSendingStatePending": "pending",
@@ -1128,6 +1128,7 @@ class MsgView:
         full = self.w - 1 - MSG_INDENT
         body_width = max(full - meta_w - 2, 1)
 
+        image_rows = self._image_rows(msg_proxy)
         lines = self._msg_lines(msg_proxy, body_width)
         glyph, glyph_line, glyph_style = "", -1, KIND
         for i, line in enumerate(lines):
@@ -1154,7 +1155,6 @@ class MsgView:
             hidden = len(body) - limit + 1
             more = truncate_to_len(f"… +{hidden} lines", body_width)
             body = body[: limit - 1] + [[(more, DIM)]]
-        image_rows = self._image_rows(msg_proxy)
         if len(body) + len(image_rows) <= pane_limit:
             body[image_at:image_at] = image_rows
         used = sum(string_len_dwc(text) for text, _ in body[0])

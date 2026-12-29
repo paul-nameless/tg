@@ -56,7 +56,7 @@ def msg_view(height: int = 20, width: int = 60, label: Any = "Bro") -> MsgView:
     view.model = MagicMock()
     view.model.users.get_user_label = label if callable(label) else lambda _: label
     view._get_flags = lambda msg_proxy: ""
-    view.images = Images(MagicMock(), {})
+    view.images = Images(MagicMock())
     return view
 
 

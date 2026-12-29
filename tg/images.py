@@ -84,10 +84,8 @@ class Want:
     box: Size
     cell: Size
     is_round: bool
-    msg: tuple[int, int] | None
     busy: bool = False
     failed: bool = False
-    registered: bool = False
 
 
 @dataclass
@@ -202,9 +200,8 @@ class Images:
     """Thumbnails of the open chat: downloads and converts them in the background
     and keeps the ones on screen in the terminal"""
 
-    def __init__(self, tg: Tdlib, downloads: dict[int, tuple[int, int]]) -> None:
+    def __init__(self, tg: Tdlib) -> None:
         self.tg = tg
-        self.downloads = downloads
         self.enabled = False
         self.on_ready: Callable[[], None] = lambda: None
         self.lock = threading.RLock()
@@ -212,7 +209,7 @@ class Images:
         self.thumbs: OrderedDict[int, Thumb] = OrderedDict()
         self.wanted: dict[int, Want] = {}
         self.failures: Counter[int] = Counter()
-        self.sending = False
+        self.downloaded: dict[int, dict[str, Any]] = {}
         self.frame: set[int] = set()
         self.last_frame: set[int] = set()
         self.shown: set[int] = set()
@@ -249,18 +246,24 @@ class Images:
             return None
         rows = min(config.IMAGE_ROWS, height // 2, len(MARKS))
         cols = min(config.IMAGE_ROWS * COLS_PER_ROW, width * 3 // 4, len(MARKS))
-        options = stills(msg)
-        if not options or rows < 1 or cols < 1:
+        found = stills(msg)
+        if not found or rows < 1 or cols < 1:
             return None
         with self.lock:
-            still = self._pick(options, cols, rows)
-            file_id = still.file["id"]
-            box = fit(still.width, still.height, cols, rows, self.cell)
-            self.frame.add(file_id)
-            thumb = self.thumbs.get(file_id)
-            if not thumb or (thumb.box, thumb.cell) != (box, self.cell):
-                self._want(still, box, msg)
-            for ready in (still, *options):
+            for still in found:
+                if local := self.downloaded.get(still.file["id"]):
+                    still.file["local"] = local
+            options = [s for s in found if self.failures[s.file["id"]] < MAX_TRIES]
+            if options:
+                still = self._pick(options, cols, rows)
+                file_id = still.file["id"]
+                box = fit(still.width, still.height, cols, rows, self.cell)
+                self.frame.add(file_id)
+                thumb = self.thumbs.get(file_id)
+                if not thumb or (thumb.box, thumb.cell) != (box, self.cell):
+                    self._want(still, box)
+                found = [still, *found]
+            for ready in found:
                 file_id = ready.file["id"]
                 thumb = self.thumbs.get(file_id)
                 if thumb and thumb.box[0] <= width:
@@ -281,17 +284,13 @@ class Images:
                     return still
         return next((s for s in sharp if downloaded_path(s.file)), sharp[0])
 
-    def _want(self, still: Still, box: Size, msg: MsgProxy) -> None:
+    def _want(self, still: Still, box: Size) -> None:
         file_id = still.file["id"]
-        if self.failures[file_id] >= MAX_TRIES:
-            return
         if want := self.wanted.get(file_id):
             want.box, want.cell = box, self.cell
             return
-        is_main = not msg.is_text and msg.get_doc(msg.msg).get("id") == file_id
-        key = (msg.chat_id, msg.msg_id) if is_main else None
         path = downloaded_path(still.file)
-        self.wanted[file_id] = Want(path, box, self.cell, still.is_round, key)
+        self.wanted[file_id] = Want(path, box, self.cell, still.is_round)
         self.jobs.put(file_id)
         if len(self.workers) < WORKERS:
             worker = threading.Thread(target=self._work, daemon=True)
@@ -299,11 +298,17 @@ class Images:
             worker.start()
 
     def on_file(self, file: dict[str, Any]) -> None:
+        path = downloaded_path(file)
         with self.lock:
+            if path:
+                self.failures.pop(file["id"], None)
+            else:
+                self.downloaded.pop(file["id"], None)
             want = self.wanted.get(file["id"])
             if want is None:
                 return
-            if path := downloaded_path(file):
+            if path:
+                self.downloaded[file["id"]] = file["local"]
                 want.path = path
                 self.jobs.put(file["id"])
             elif not file["local"].get("is_downloading_active"):
@@ -312,12 +317,10 @@ class Images:
                     self._fail(file["id"])
 
     def _fail(self, file_id: int) -> None:
-        """Stop trying until the msg is drawn again, for good after MAX_TRIES"""
+        """Stop trying until the msg is drawn again; after MAX_TRIES until Ctrl-L"""
         with self.lock:
             self.failures[file_id] += 1
-            want = self.wanted.pop(file_id, None)
-            if want and want.registered:
-                self.downloads.pop(file_id, None)
+            self.wanted.pop(file_id, None)
 
     def _work(self) -> None:
         while True:
@@ -329,6 +332,7 @@ class Images:
                     return
                 log.warning("No thumbnail for file_id=%s", file_id, exc_info=True)
                 self._fail(file_id)
+                self.on_ready()
 
     def _make(self, file_id: int) -> None:
         with self.lock:
@@ -361,9 +365,7 @@ class Images:
     def _download(self, file_id: int, want: Want) -> str:
         with self.lock:
             want.path, want.failed = "", False
-            if want.msg and file_id not in self.downloads:
-                self.downloads[file_id] = want.msg
-                want.registered = True
+            self.downloaded.pop(file_id, None)
         result = self.tg.download_file(file_id=file_id, priority=PRIORITY)
         try:
             result.wait(TDLIB_TIMEOUT)
@@ -375,6 +377,8 @@ class Images:
         if not file:
             raise OSError("TDLib can't download the file")
         with self.lock:
+            if downloaded_path(file):
+                self.downloaded[file_id] = file["local"]
             path = downloaded_path(file) or want.path
             want.busy = bool(path)
             if want.failed and not path:
@@ -409,11 +413,8 @@ class Images:
         with utils.SCREEN_LOCK:
             if curses.isendwin():
                 return False
-            self.sending = True
-            try:
+            with utils.whole_output():
                 utils.write_terminal(text)
-            finally:
-                self.sending = False
             return True
 
     def _take_slot(self, file_id: int, thumb: Thumb) -> Slot | None:
@@ -442,6 +443,10 @@ class Images:
                 slot.lost = slot.thumb is not None or slot.lost
                 slot.thumb = None
         self.on_ready()
+
+    def retry(self) -> None:
+        with self.lock:
+            self.failures.clear()
 
     def close(self) -> None:
         self.converter.close()

@@ -134,7 +134,7 @@ class ImagesCase(unittest.TestCase):
         self.ready = MagicMock()
         answer = MagicMock(error=False, update=file(2))
         self.download = MagicMock(return_value=answer)
-        made = Images(MagicMock(download_file=self.download), {})
+        made = Images(MagicMock(download_file=self.download))
         made.enabled = True
         made.workers = [MagicMock()] * images.WORKERS
         self.convert = MagicMock(return_value=b"pixels")
@@ -229,14 +229,33 @@ class PrepareTest(ImagesCase):
             self.work()
             self.images.on_file(file(1))
         self.assertEqual(self.download.call_count, images.MAX_TRIES)
-        self.assertEqual(self.images.downloads, {})
 
-    def test_download_of_the_user_stays_registered(self) -> None:
-        self.images.downloads[1] = (1, 1)
-        self.find(photo(sizes=((800, 600),)))
+    def test_every_msg_with_the_photo_knows_it_is_downloaded(self) -> None:
+        first, second = (photo(sizes=((800, 600),)) for _ in range(2))
+        self.find(first)
         self.work()
-        self.images.on_file(file(1))
-        self.assertEqual(self.images.downloads, {1: (1, 1)})
+        done = file(1, self.path)
+        self.images.on_file(done)
+        self.work()
+        for content in (first, second):
+            self.find(content)
+            self.assertTrue(MsgProxy(msg(content)).is_downloaded)
+        gone = file(1)
+        self.images.on_file(gone)
+        third = photo(sizes=((800, 600),))
+        self.find(third)
+        self.assertFalse(MsgProxy(msg(third)).is_downloaded)
+
+    def test_given_up_pictures_can_come_back(self) -> None:
+        content = photo()
+        self.images.failures[2] = images.MAX_TRIES
+        self.find(content)
+        self.assertEqual(list(self.images.wanted), [3])
+        self.images.on_file(file(2, self.path))
+        self.assertEqual(self.images.failures[2], 0)
+        self.images.failures[1] = images.MAX_TRIES
+        self.images.retry()
+        self.assertEqual(self.images.failures, {})
 
     def test_failure_that_ends_before_the_answer(self) -> None:
         def download(**_: Any) -> MagicMock:
@@ -301,38 +320,11 @@ class PrepareTest(ImagesCase):
             self.assertEqual(self.find(photo()), (2, (30, 10)))
             self.assertIn(3, self.images.wanted)
 
-    def test_only_the_main_file_updates_the_msg(self) -> None:
-        self.find(photo())
-        self.work()
-        self.assertEqual(self.images.downloads, {})
-        self.find(photo(first_id=10, sizes=((800, 600),)))
-        self.work()
-        self.assertEqual(self.images.downloads, {10: (1, 1)})
-
-    def test_link_picture_is_not_the_file_of_the_msg(self) -> None:
-        item = text_msg("file https://example.com")
-        sizes = photo(sizes=((800, 600),))["photo"]["sizes"]
-        preview = {"type": {"photo": {"@type": "photo", "sizes": sizes}}}
-        item["content"]["link_preview"] = preview
-        self.images.find(MsgProxy(item), 100, 40)
-        self.work()
-        self.download.assert_called_once()
-        self.assertEqual(self.images.downloads, {})
-
     def test_unused_thumbnails_are_dropped(self) -> None:
         for file_id in range(images.KEEP + 20):
             self.add_thumb(file_id)
         self.images.begin()
         self.assertEqual(len(self.images.thumbs), images.KEEP)
-
-    def test_old_download_does_not_touch_an_edited_msg(self) -> None:
-        controller = MagicMock()
-        edited = msg(photo(first_id=20, sizes=((800, 600),)))
-        controller.model.msgs.msgs = {1: {1: edited}}
-        controller.model.downloads = {2: (1, 1)}
-        update_file(controller, {"file": file(2, self.path)})
-        self.assertEqual(edited["content"]["photo"]["sizes"][0]["photo"], file(20))
-        self.assertEqual(controller.model.downloads, {})
 
     def test_file_updates_reach_the_pictures(self) -> None:
         controller = MagicMock()
@@ -401,14 +393,19 @@ class TerminalTest(ImagesCase):
         shown = [self.images.show(file_id) for file_id in range(len(IDS) + 1)]
         self.assertEqual(shown, [*IDS, 0])
 
-    def test_ctrl_z_waits_only_while_sending(self) -> None:
-        during: list[bool] = []
+    def test_ctrl_z_waits_for_the_end_of_the_output(self) -> None:
+        during: list[int] = []
         self.add_thumb(5)
-        with patch.object(
-            utils, "write_terminal", lambda _: during.append(self.images.sending)
+        with (
+            patch.object(utils, "IMAGES", True),
+            patch.object(
+                utils, "write_terminal", lambda _: during.append(utils.OUTPUT_DEPTH)
+            ),
         ):
             self.images.show(5)
-        self.assertEqual((during, self.images.sending), ([True], False))
+            with utils.one_frame():
+                pass
+        self.assertEqual((during, utils.OUTPUT_DEPTH), ([1, 1, 1], 0))
 
     def test_quit_frees_them(self) -> None:
         self.add_thumb(5)

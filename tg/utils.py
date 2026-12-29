@@ -586,6 +586,20 @@ def write_terminal(text: str) -> None:
         sys.stdout.flush()
 
 
+OUTPUT_DEPTH = 0
+
+
+@contextmanager
+def whole_output() -> Generator[None, None, None]:
+    """Ctrl-Z waits for the end of this output; call it under SCREEN_LOCK"""
+    global OUTPUT_DEPTH
+    OUTPUT_DEPTH += 1
+    try:
+        yield
+    finally:
+        OUTPUT_DEPTH -= 1
+
+
 @contextmanager
 def one_frame() -> Generator[None, None, None]:
     """Terminals with images draw what is written meanwhile at once (DEC mode 2026),
@@ -593,11 +607,12 @@ def one_frame() -> Generator[None, None, None]:
     if not IMAGES:
         yield
         return
-    write_terminal("\x1b[?2026h")
-    try:
-        yield
-    finally:
-        write_terminal("\x1b[?2026l")
+    with whole_output():
+        write_terminal("\x1b[?2026h")
+        try:
+            yield
+        finally:
+            write_terminal("\x1b[?2026l")
 
 
 def show_cursor(on: bool) -> None:

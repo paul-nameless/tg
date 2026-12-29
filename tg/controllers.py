@@ -1871,6 +1871,7 @@ class Controller:
     def redraw_screen(self) -> None:
         """Clear the screen and draw it again"""
         self.queue.put(self.view.clear_on_next_draw)
+        self.view.msgs.images.retry()
         self.view.msgs.images.resend()
         self.resize()
 

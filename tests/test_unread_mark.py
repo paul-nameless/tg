@@ -24,7 +24,7 @@ def texts(
     view.model.is_me.return_value = False
     view.model.history_end = {1} if end else set()
     view._get_flags = lambda msg_proxy: ""
-    view.images = Images(MagicMock(), {})
+    view.images = Images(MagicMock())
     view.read_mark = (1, mark)
     with patch("tg.config.UNREAD_LABEL", label):
         items = view._place_msgs(0, msgs([1, 2, 3, 4, 5], mine), 1)
