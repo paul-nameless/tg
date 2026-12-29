@@ -6,7 +6,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from tests.helpers import msg, msg_view, row_text
+from tests.helpers import msg, msg_view, row_text, text_msg
 from tg import config, images, utils
 from tg.convert import ConvertError
 from tg.images import IDS, PLACEHOLDER, Images, Thumb, fit, stills
@@ -79,6 +79,22 @@ class StillsTest(unittest.TestCase):
         for kind, found in (("stickerFormatWebp", [8]), ("stickerFormatTgs", [])):
             content = {"sticker": {**sticker, "format": {"@type": kind}}}
             self.assertEqual(ids({"@type": "messageSticker", **content}), found)
+
+    def test_link_previews(self) -> None:
+        def link(kind: str, **preview: Any) -> list[int]:
+            content = text_msg("see file")["content"]
+            return ids(
+                {**content, "link_preview": {"type": {"@type": kind, **preview}}}
+            )
+
+        picture = {"@type": "photo", "sizes": photo()["photo"]["sizes"]}
+        self.assertEqual(link("linkPreviewTypeArticle", photo=picture), [1, 2, 3])
+        embedded = "linkPreviewTypeEmbeddedVideoPlayer"
+        self.assertEqual(link(embedded, video=None, thumbnail=picture), [1, 2, 3])
+        self.assertEqual(link("linkPreviewTypeArticle", photo=None), [])
+        avatar = {**picture, "@type": "chatPhoto"}
+        self.assertEqual(link("linkPreviewTypeChat", photo=avatar), [])
+        self.assertEqual(ids(text_msg("no link")["content"]), [])
 
 
 class FitTest(unittest.TestCase):
@@ -262,6 +278,16 @@ class PrepareTest(ImagesCase):
         self.find(photo(first_id=10, sizes=((800, 600),)))
         self.work()
         self.assertEqual(self.images.downloads, {10: (1, 1)})
+
+    def test_link_picture_is_not_the_file_of_the_msg(self) -> None:
+        item = text_msg("file https://example.com")
+        sizes = photo(sizes=((800, 600),))["photo"]["sizes"]
+        preview = {"type": {"photo": {"@type": "photo", "sizes": sizes}}}
+        item["content"]["link_preview"] = preview
+        self.images.find(MsgProxy(item), 100, 40)
+        self.work()
+        self.download.assert_called_once()
+        self.assertEqual(self.images.downloads, {})
 
     def test_unused_thumbnails_are_dropped(self) -> None:
         for file_id in range(images.KEEP + 20):

@@ -104,6 +104,9 @@ def stills(msg: MsgProxy) -> list[Still]:
     found: list[tuple[Any, dict[str, Any]]] = []
     if kind == "messagePhoto":
         found = [(size.get("photo"), size) for size in content["photo"]["sizes"]]
+    elif kind == "messageText":
+        photo = link_photo(content)
+        found = [(size.get("photo"), size) for size in photo.get("sizes", [])]
     elif kind == "messageSticker":
         sticker = content.get("sticker") or {}
         if (sticker.get("format") or {}).get("@type") in STILL_FORMATS:
@@ -126,6 +129,13 @@ def stills(msg: MsgProxy) -> list[Still]:
         (still for still in sizes if still.width > 0 and still.height > 0),
         key=lambda still: still.width,
     )
+
+
+def link_photo(content: dict[str, Any]) -> dict[str, Any]:
+    """Picture of the page in the link preview, but not avatars of linked chats"""
+    preview = (content.get("link_preview") or {}).get("type") or {}
+    pictures = (preview.get(field) or {} for field in ("photo", "cover", "thumbnail"))
+    return next((p for p in pictures if p.get("@type") == "photo"), {})
 
 
 def fit(width: int, height: int, cols: int, rows: int, cell: Size) -> Size:
@@ -271,7 +281,7 @@ class Images:
         if want := self.wanted.get(file_id):
             want.box, want.cell = box, self.cell
             return
-        is_main = msg.get_doc(msg.msg).get("id") == file_id
+        is_main = not msg.is_text and msg.get_doc(msg.msg).get("id") == file_id
         key = (msg.chat_id, msg.msg_id) if is_main else None
         path = downloaded_path(still.file)
         self.wanted[file_id] = Want(path, box, self.cell, still.is_round, key)
