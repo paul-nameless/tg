@@ -787,7 +787,10 @@ class Model:
         if sender_id > 0:
             return self.users.get_user(sender_id).get("profile_photo")
         result = self.tg.get_chat(sender_id)
-        result.wait()
+        try:
+            result.wait(timeout=LOCAL_TIMEOUT)
+        except TimeoutError:
+            return None
         return result_update(result).get("photo")
 
     def get_chat_info(self, chat: dict[str, Any]) -> dict[str, Any]:

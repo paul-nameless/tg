@@ -237,8 +237,10 @@ class Controller:
                 return
             lines = (views.CONTROL_RE.sub(" ", line) for line in text.split("\n"))
             text = images.profile_rows(thumb) + "\n".join(lines)
+            less, *options = cmd.split(maxsplit=1)
+            cmd = " ".join([images.LESS_ENV, less, "-RX", *options])
             with images.profile_screen(thumb):
-                s.run_with_input(f"LESSUTFCHARDEF=10EEEE:p {cmd} -RX", text)
+                s.run_with_input(cmd, text)
 
     @bind(msg_handler, ["u"])
     def show_user_info(self) -> None:

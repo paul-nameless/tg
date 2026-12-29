@@ -60,6 +60,8 @@ class ProfileTest(unittest.TestCase):
         self.tg.get_chat.return_value = chat
         self.assertEqual(model.profile_photo(5), PHOTO)
         self.assertEqual(model.profile_photo(-100), PHOTO)
+        chat.wait.side_effect = TimeoutError
+        self.assertIsNone(model.profile_photo(-100))
 
 
 class ShowInfoTest(unittest.TestCase):
@@ -79,8 +81,9 @@ class ShowInfoTest(unittest.TestCase):
         return run.call_args[0], written
 
     def test_photo_above_text_without_control_chars(self) -> None:
-        (cmd, text), written = self.show(Thumb(b"pixels", (2, 1), (10, 20)))
-        self.assertEqual(cmd, f"LESSUTFCHARDEF=10EEEE:p {config.VIEW_TEXT_CMD} -RX")
+        with patch.object(config, "VIEW_TEXT_CMD", "less -S | cat"):
+            (cmd, text), written = self.show(Thumb(b"pixels", (2, 1), (10, 20)))
+        self.assertEqual(cmd, f"{images.LESS_ENV} less -RX -S | cat")
         row = f"\x1b[38;5;56m{images.cells(0, 2)}\x1b[m\n"
         self.assertEqual(text, row + "Bro:  [2Jonline\nBio:  1mhi")
         opened, pager, closed = written
