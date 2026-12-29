@@ -136,17 +136,17 @@ class NewMessageTest(unittest.TestCase):
         controller.model = model
         return controller
 
-    def new_message(self, model: Model, message: dict[str, Any]) -> None:
+    def new_messages(self, model: Model, *msg_ids: int) -> None:
+        controller = self.controller(model)
         with patch.object(update_handlers, "max_download_size", 0):
-            update_handlers.update_new_message(
-                self.controller(model), {"message": message}
-            )
+            for msg_id in msg_ids:
+                update_handlers.update_new_message(controller, {"message": msg(msg_id)})
 
     def test_unopened_chat_does_not_store(self) -> None:
         model = model_on(OTHER)
         model.history_end.add(CHAT)
         model.local_end[CHAT] = 0
-        self.new_message(model, msg(1))
+        self.new_messages(model, 1)
         self.assertFalse(model.msgs.msg_ids.get(CHAT))
         self.assertFalse(model.msgs.msgs.get(CHAT))
         self.assertNotIn(CHAT, model.history_end)
@@ -155,12 +155,12 @@ class NewMessageTest(unittest.TestCase):
     def test_loaded_chat_stores(self) -> None:
         model = model_on(OTHER)
         load(model, CHAT, 3)
-        self.new_message(model, msg(4))
+        self.new_messages(model, 4)
         self.assertEqual(model.msgs.msg_ids[CHAT][0], 4)
 
     def test_current_empty_chat_stores(self) -> None:
         model = model_on(CHAT)
-        self.new_message(model, msg(1))
+        self.new_messages(model, 1)
         self.assertEqual(model.msgs.msg_ids[CHAT], [1])
 
     def test_send_succeeded_in_unopened_chat_does_not_store(self) -> None:
@@ -186,8 +186,7 @@ class NewMessageTest(unittest.TestCase):
             with self.subTest(shown=shown):
                 model = model_on(shown)
                 load(model, CHAT, 50)
-                for msg_id in range(51, 51 + 2 * KEEP_MSGS):
-                    self.new_message(model, msg(msg_id))
+                self.new_messages(model, *range(51, 51 + 2 * KEEP_MSGS))
                 ids = model.msgs.msg_ids[CHAT]
                 self.assertLessEqual(len(ids), 2 * KEEP_MSGS)
                 self.assertEqual(ids[0], 50 + 2 * KEEP_MSGS)
@@ -198,8 +197,7 @@ class NewMessageTest(unittest.TestCase):
         load(model, CHAT, 300)
         model.msgs.current_msgs[CHAT] = 1
         first = 301
-        for msg_id in range(first, first + KEEP_MAX):
-            self.new_message(model, msg(msg_id))
+        self.new_messages(model, *range(first, first + KEEP_MAX))
         self.assertLessEqual(len(model.msgs.msg_ids[CHAT]), KEEP_MAX + 2 * KEEP_MSGS)
         self.assertLess(model.msgs.current_msgs[CHAT], len(model.msgs.msg_ids[CHAT]))
 
@@ -208,30 +206,28 @@ class NewMessageTest(unittest.TestCase):
         load(model, CHAT, 300)
         model.msgs.current_msgs[CHAT] = 204
         selected = model.msgs.msg_ids[CHAT][204]
-        for msg_id in range(301, 501):
-            self.new_message(model, msg(msg_id))
+        self.new_messages(model, *range(301, 501))
         cursor = model.msgs.current_msgs[CHAT]
         self.assertEqual(model.msgs.msg_ids[CHAT][cursor], selected)
 
     def test_loading_chat_stores(self) -> None:
         model = model_on(OTHER)
         model.loading.add(CHAT)
-        self.new_message(model, msg(1))
+        self.new_messages(model, 1)
         self.assertEqual(model.msgs.msg_ids[CHAT], [1])
 
     def test_open_chat_scrolled_back_is_not_trimmed(self) -> None:
         model = model_on(CHAT)
         load(model, CHAT, 300)
         model.msgs.current_msgs[CHAT] = KEEP_OLDER
-        for msg_id in range(301, 301 + 2 * KEEP_MSGS):
-            self.new_message(model, msg(msg_id))
+        self.new_messages(model, *range(301, 301 + 2 * KEEP_MSGS))
         self.assertEqual(len(model.msgs.msg_ids[CHAT]), 300 + 2 * KEEP_MSGS)
 
     def test_new_message_keeps_reply_previews(self) -> None:
         model = model_on(CHAT)
         load(model, CHAT, 3)
         model.msgs.replies[(CHAT, 1)] = msg(1)
-        self.new_message(model, msg(4))
+        self.new_messages(model, 4)
         self.assertIn((CHAT, 1), model.msgs.replies)
 
     def test_local_load_blocks_trim(self) -> None:

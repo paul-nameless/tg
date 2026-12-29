@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from tests.helpers import msg_view, row_text, text_msg
 from tg import config
-from tg.hooks import Hooks, file_info, parse_line
+from tg.hooks import DEBOUNCE, Hooks, file_info, parse_line
 from tg.msg import MsgProxy
 from tg.views import MsgView
 
@@ -165,13 +165,27 @@ class DebounceTest(unittest.TestCase):
             ran.append(job[0])
             done.set()
 
-        with patch("tg.hooks.DEBOUNCE", 0.2), patch("tg.hooks.atexit.register"):
+        with patch("tg.hooks.atexit.register"):
             hooks = Hooks(model, MagicMock(), MagicMock(), [{"cmd": "x"}])
-            hooks._process = process
+        hooks._process = process
+        debouncing = threading.Semaphore(0)
+        real_wait = hooks.cond.wait
+
+        def wait(timeout: float | None = None) -> bool:
+            if timeout is None:
+                return real_wait()
+            self.assertEqual(timeout, DEBOUNCE)
+            debouncing.release()
+            return real_wait(10)
+
+        with patch.object(hooks.cond, "wait", wait):
             for chat_id in (10, 11, 12):
                 hooks.request({**CHAT, "id": chat_id})
-                time.sleep(0.1)
-            self.assertTrue(done.wait(2))
+                self.assertTrue(debouncing.acquire(timeout=5))
+            self.assertEqual(ran, [])
+            with hooks.cond:
+                hooks.cond.notify_all()
+            self.assertTrue(done.wait(5))
         self.assertEqual(ran, [12])
 
     def test_moving_to_chat_without_job_drops_pending(self) -> None:

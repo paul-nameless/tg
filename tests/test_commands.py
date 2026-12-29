@@ -116,7 +116,7 @@ class RunTest(unittest.TestCase):
     def test_timeout_kills_the_whole_group(self) -> None:
         start = time.monotonic()
         with self.assertRaises(subprocess.TimeoutExpired):
-            commands.run({"cmd": "sleep 30 & sleep 30", "timeout": 0.3}, "", {})
+            commands.run({"cmd": "sleep 30 & sleep 30", "timeout": 0.1}, "", {})
         self.assertLess(time.monotonic() - start, 5)
 
     def test_leftover_background_child_does_not_block(self) -> None:

@@ -1,12 +1,14 @@
 import contextlib
 import http.client
 import os
+import select
+import socket
 import tempfile
 import threading
-import time
 import unittest
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -49,16 +51,22 @@ class StreamTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        if cls.stream.server:
-            cls.stream.server.shutdown()
-            cls.stream.server.server_close()
+        if server := cls.stream.server:
+            port = server.server_address[1]
+            stop = threading.Thread(target=server.shutdown)
+            stop.start()
+            while stop.is_alive():
+                with contextlib.suppress(OSError):
+                    socket.create_connection(("127.0.0.1", port), 1).close()
+                stop.join(0.01)
+            server.server_close()
 
     def setUp(self) -> None:
         fd, self.path = tempfile.mkstemp()
         os.write(fd, DATA)
         os.close(fd)
         self.addCleanup(os.remove, self.path)
-        retry = patch.object(stream_module, "RETRY_SECONDS", 0.05)
+        retry = patch.object(stream_module, "RETRY_SECONDS", 0.01)
         retry.start()
         self.addCleanup(retry.stop)
         self.tg = MagicMock()
@@ -106,19 +114,20 @@ class StreamTest(unittest.TestCase):
         self.state = file_state("")
         url = self.stream.url(7)
 
-        def download() -> None:
-            time.sleep(0.1)
+        req = urllib.request.Request(url, headers={"Range": "bytes=4096-"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            self.assertEqual(resp.status, 206)
+            self.assert_nothing_to_read(resp)
             self.stream.update(file_state(self.path, 0, 2048))
-            time.sleep(0.1)
+            self.assert_nothing_to_read(resp)
             self.stream.update(file_state(self.path, 4096, 2048))
-            time.sleep(0.1)
+            self.assertEqual(resp.read(2048), DATA[4096:6144])
+            self.assert_nothing_to_read(resp)
             self.stream.update(file_state(self.path, 4096, SIZE - 4096))
+            self.assertEqual(resp.read(), DATA[6144:])
 
-        threading.Thread(target=download, daemon=True).start()
-        started = time.monotonic()
-        status, _, body = self.get(url, 4096)
-        self.assertEqual((status, body), (206, DATA[4096:]))
-        self.assertGreater(time.monotonic() - started, 0.25)
+    def assert_nothing_to_read(self, resp: http.client.HTTPResponse) -> None:
+        self.assertEqual(select.select([resp], [], [], 0.03)[0], [])
 
     def test_switching_files_cancels_the_old_download(self) -> None:
         self.stream.url(7)
@@ -141,14 +150,17 @@ class StreamTest(unittest.TestCase):
     def test_stalled_download_closes_the_stream(self) -> None:
         self.state = file_state(self.path, 0, 1000)
         url = self.stream.url(7)
-        with patch.object(stream_module, "STALL_SECONDS", 0.2):
+        with patch.object(stream_module, "STALL_SECONDS", 0.05):
             status, body = self.get_partial(url)
         self.assertEqual((status, body), (206, DATA[:1000]))
         self.on_error.assert_called_once()
 
-    def get_partial(self, url: str) -> tuple[int, bytes]:
+    def get_partial(
+        self, url: str, on_open: Callable[[], None] = lambda: None
+    ) -> tuple[int, bytes]:
         req = urllib.request.Request(url, headers={"Range": "bytes=0-"})
         with urllib.request.urlopen(req, timeout=5) as resp:
+            on_open()
             body = b""
             with contextlib.suppress(http.client.IncompleteRead):
                 while chunk := resp.read(1024):
@@ -159,9 +171,12 @@ class StreamTest(unittest.TestCase):
         self.state = file_state(self.path, 0, 0)
         url = self.stream.url(7)
         out: list[tuple[int, bytes]] = []
-        first = threading.Thread(target=lambda: out.append(self.get_partial(url)))
+        opened = threading.Event()
+        first = threading.Thread(
+            target=lambda: out.append(self.get_partial(url, opened.set))
+        )
         first.start()
-        time.sleep(0.3)
+        self.assertTrue(opened.wait(5))
         self.state = file_state(self.path, done=True)
         self.assertEqual(self.get(url, 100)[2], DATA[100:])
         first.join(3)

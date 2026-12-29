@@ -80,7 +80,7 @@ class ProcessTest(ConvertCase):
     def test_hung_process_is_killed(self) -> None:
         started = time.monotonic()
         with (
-            patch.object(convert, "TIMEOUT", 0.1),
+            patch.object(convert, "TIMEOUT", 0.02),
             self.assertRaises(convert.subprocess.TimeoutExpired),
         ):
             self.run_code(HANG)

@@ -414,7 +414,7 @@ class UnreadTest(unittest.TestCase):
 class SendTest(unittest.TestCase):
     def setUp(self) -> None:
         self.session = FakeSession([make_chat(1, "Ann"), make_chat(2, "Bob")])
-        patcher = patch.object(commands, "SEND_TIMEOUT", 0.05)
+        patcher = patch.object(commands, "SEND_TIMEOUT", 0)
         patcher.start()
         self.addCleanup(patcher.stop)
 
