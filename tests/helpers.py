@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from tg.controllers import Controller
+from tg.images import Images
 from tg.views import MsgView
 
 DATE = int(datetime(2026, 12, 1, 21, 58, 23).timestamp())
@@ -55,6 +56,7 @@ def msg_view(height: int = 20, width: int = 60, label: Any = "Bro") -> MsgView:
     view.model = MagicMock()
     view.model.users.get_user_label = label if callable(label) else lambda _: label
     view._get_flags = lambda msg_proxy: ""
+    view.images = Images(MagicMock(), {})
     return view
 
 

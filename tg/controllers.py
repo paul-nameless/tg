@@ -169,6 +169,7 @@ class Controller:
         self.chat_size = 0.5
         self.chat_list_in_msgs = config.CHAT_LIST_IN_MSGS
         model.on_msgs_loaded = self.render_msgs
+        view.msgs.images.on_ready = self.render_msgs
         self.seen_reactions: dict[tuple[int, int], list[dict[str, Any]]] = {}
         self.player = Player(on_change=self.on_player_change)
         self.voice_speed = load_voice_speed(SPEED_FILE, config.VOICE_SPEED)
@@ -1859,6 +1860,7 @@ class Controller:
     def _resize_terminal(self) -> None:
         with self.view.screen_lock:
             self.view.resize_handler()
+        self.view.msgs.images.resend()
         self._resize()
 
     def resize(self) -> None:
@@ -1868,6 +1870,7 @@ class Controller:
     @bind(msg_handler, ["^L"])
     def redraw_screen(self) -> None:
         """Clear the screen and draw it again"""
+        self.view.msgs.images.resend()
         self.queue.put(self.view.clear_on_next_draw)
         self.resize()
 

@@ -42,10 +42,13 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
     signal.signal(signal.SIGWINCH, controller.resize_handler)
 
     def stop_signal_handler(sig: int, frame: FrameType | None) -> None:
-        with utils.SCREEN_LOCK:
-            stop()
+        controller.queue.put(stop)
 
     def stop() -> None:
+        with utils.SCREEN_LOCK:
+            stop_process()
+
+    def stop_process() -> None:
         suspended = curses.isendwin()
         was_on = utils.mouse(False)
         utils.theme_reports(False)
@@ -59,6 +62,7 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
         utils.mouse(was_on)
         utils.theme_reports(True)
         stdscr.refresh()
+        msg_view.images.resend()
         controller.resize()
         controller.recheck_background()
 
@@ -77,7 +81,10 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
     thread.daemon = True
     thread.start()
 
-    controller.draw()
+    try:
+        controller.draw()
+    finally:
+        msg_view.images.clear()
 
 
 def run_tui() -> None:
@@ -100,7 +107,7 @@ def run_tui() -> None:
 
     utils.setup_log()
     utils.set_shorter_esc_delay()
-    utils.EMOJI_CLUSTERS, light = utils.probe_terminal()
+    utils.EMOJI_CLUSTERS, light, utils.IMAGES = utils.probe_terminal()
     colors.LIGHT = bool(light)
 
     title_cmd = None

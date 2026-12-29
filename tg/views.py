@@ -12,7 +12,7 @@ from itertools import groupby
 from types import MappingProxyType
 from typing import Any, cast
 
-from tg import config, icons, utils
+from tg import config, icons, images, utils
 from tg.buttons import Button, msg_buttons
 from tg.colors import (
     bold,
@@ -82,6 +82,7 @@ MINE = 4096
 QUOTE = 8192
 KIND = 16384
 HLINE = 32768
+IMAGE = 65536
 
 STYLE_ATTRS = (
     (BOLD, curses.A_BOLD),
@@ -107,7 +108,7 @@ ENTITY_STYLES = {
 
 MSG_INDENT = 3
 SCROLL_OFF = 3
-QUOTE_COLOR_SHIFT = 16
+VALUE_SHIFT = 17
 EDITED_GLYPH = "✎"
 KIND_LABELS = {"recording": "video note", "animation": "GIF"}
 PREVIEW_ROWS = 2
@@ -232,8 +233,9 @@ class Win:
             if curses.isendwin():
                 self.win.noutrefresh()
                 return
-            self.win.refresh()
-            self.draw_stamps()
+            with utils.one_frame():
+                self.win.refresh()
+                self.draw_stamps()
 
     def noutrefresh(self) -> None:
         with utils.SCREEN_LOCK:
@@ -312,6 +314,7 @@ class View:
         curses.use_default_colors()
         # init white color first to initialize colors correctly
         get_color(white, -1)
+        msg_view.images.enabled = images.supported()
 
         utils.mouse(True)
         utils.theme_reports(True)
@@ -1004,6 +1007,7 @@ class MsgView:
         self.x = 0
         self.win = Win(self.stdscr.subwin(self.h, self.w, 0, self.x), self.stdscr)
         self._refresh = self.win.refresh
+        self.images = images.Images(model.tg, model.downloads)
         self.states = {
             "messageSendingStateFailed": "failed",
             "messageSendingStatePending": "pending",
@@ -1136,6 +1140,7 @@ class MsgView:
             glyph_row = len(body) if i == glyph_line else glyph_row
             body += wrap_spans(line, body_width)
         body = body or [[]]
+        image_at = len(body)
         body += note_lines(self.msg_notes.get(msg_proxy.msg_id, []), body_width)
         reactions = reactions_line(msg_proxy.reactions)
         reaction_rows = wrap_spans(reactions, body_width) if reactions else []
@@ -1149,6 +1154,9 @@ class MsgView:
             hidden = len(body) - limit + 1
             more = truncate_to_len(f"… +{hidden} lines", body_width)
             body = body[: limit - 1] + [[(more, DIM)]]
+        image_rows = self._image_rows(msg_proxy)
+        if len(body) + len(image_rows) <= pane_limit:
+            body[image_at:image_at] = image_rows
         used = sum(string_len_dwc(text) for text, _ in body[0])
         body[0] = body[0] + [(" " * max(full - used - meta_w, 1), 0)] + meta
         body += reaction_rows
@@ -1156,6 +1164,15 @@ class MsgView:
             gutter(row, glyph if i == glyph_row else "", glyph_style)
             for i, row in enumerate(body)
         ], user
+
+    def _image_rows(self, msg_proxy: MsgProxy) -> list[Line]:
+        width, height = self.w - 1 - MSG_INDENT, self.body_h - self.top
+        found = self.images.find(msg_proxy, width, height)
+        if not found:
+            return []
+        file_id, (cols, rows) = found
+        style = IMAGE | file_id << VALUE_SHIFT
+        return [[(images.cells(row, cols), style)] for row in range(rows)]
 
     def _is_marked(self, msg_proxy: MsgProxy) -> bool:
         chat = self.model.chats.chats[self.model.current_chat]
@@ -1174,7 +1191,7 @@ class MsgView:
             return []
         sender = self.model.users.get_user_label(reply_msg.sender_id)
         mine = self.model.is_me(reply_msg.sender_id)
-        color = QUOTE | (name_color(sender, mine) << QUOTE_COLOR_SHIFT)
+        color = QUOTE | (name_color(sender, mine) << VALUE_SHIFT)
         row_width = max(width - 1, 4)
         if string_len_dwc(content) > row_width:
             content = truncate_to_len(content, row_width - 1) + "…"
@@ -1368,6 +1385,7 @@ class MsgView:
         pinned: str = "",
     ) -> None:
         self.win.erase()
+        self.images.begin()
         self.read_mark = (chat["id"], read_point(chat))
         self.top = 2 if pinned and self.h > 6 else 1
         msg_notes: dict[int, list[str]] = {}
@@ -1391,7 +1409,11 @@ class MsgView:
                     self.win.addstr(line_num + i, 0, fill, selected_color(white, True))
                 column = 0
                 for text, style in row:
-                    if text and not style & INDENT:
+                    if style & IMAGE:
+                        attr = self._image_attr(style >> VALUE_SHIFT, selected)
+                        if attr is not None:
+                            self.win.addstr(line_num + i, column, text, attr)
+                    elif text and not style & INDENT:
                         attr = self._style_attr(style, name, selected)
                         if style & HLINE:
                             width = string_len_dwc(text)
@@ -1408,6 +1430,7 @@ class MsgView:
             self.win.addstr(1, 0, label, get_color(cyan, -1) | curses.A_DIM)
 
         self._refresh()
+        self.images.end()
 
     def _msg_title(self, chat: dict[str, Any]) -> str:
         title = reshape_rtl(self.model.chat_title(chat))
@@ -1433,10 +1456,19 @@ class MsgView:
 
         return f"{title}: {status}".center(self.w)[: self.w]
 
+    def _image_attr(self, file_id: int, is_selected: bool) -> int | None:
+        image_id = self.images.show(file_id)
+        if not image_id:
+            return None
+        bg = SELECTED_BG if is_selected and SELECTED_BG is not None else -1
+        attr = get_color(image_id, bg)
+        fg, _ = curses.pair_content(curses.pair_number(attr))
+        return attr if fg == image_id else None
+
     @staticmethod
     def _style_attr(style: int, name: int, is_selected: bool) -> int:
         if style & QUOTE:
-            color = style >> QUOTE_COLOR_SHIFT
+            color = style >> VALUE_SHIFT
         elif style & TIME:
             color = cyan
         elif style & (NAME | GUTTER):

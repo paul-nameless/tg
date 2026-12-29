@@ -277,6 +277,7 @@ def update_message_send_failed(controller: Controller, update: dict[str, Any]) -
 @update_handler("updateFile")
 def update_file(controller: Controller, update: dict[str, Any]) -> None:
     controller.stream.update(update["file"])
+    controller.view.msgs.images.on_file(update["file"])
     file_id = update["file"]["id"]
     local = update["file"]["local"]
     if local.get("is_downloading_completed"):

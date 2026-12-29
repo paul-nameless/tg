@@ -27,6 +27,7 @@ More in [Command line and agents](#command-line-and-agents).
 - reactions: shown under msgs, react with `+`, notified when someone reacts to yours
 - bot buttons: press them with `x`
 - reply, edit, forward, delete, send messages, write long ones in vim
+- thumbnails of photos, videos and stickers right in the chat, in kitty, Ghostty and other terminals with kitty image placeholders
 - view media: photos, videos, voice/video notes, documents, stickers, polls, link previews
 - mouse: click a chat to open it, scroll with the wheel
 - Nerd Font or emoji icons for message kinds and chat flags, chat names colored by type (group, channel, secret, bot)
@@ -306,6 +307,9 @@ BUTTON_FZF_OPTS = (
 
 # collapse longer messages unless selected, None shows them in full
 MSG_MAX_LINES = 10
+
+# height in lines of the thumbnails under photos, videos and stickers, 0 turns them off
+IMAGE_ROWS = 10
 
 # reshape Arabic/Persian text for terminals without BiDi support (needs tg[rtl])
 RTL_RESHAPE = False
