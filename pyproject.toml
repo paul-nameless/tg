@@ -8,7 +8,7 @@ license-files = ["UNLICENSE"]
 readme = "readme.md"
 urls = { Homepage = "https://github.com/paul-nameless/tg", Repository = "https://github.com/paul-nameless/tg" }
 requires-python = ">=3.10,<4.0.0"
-dependencies = ["python-telegram (==2.0.0)", "standard-mailcap (>=3.13.0)", "qrcode (>=8.0)", "pillow (>=11.0)"]
+dependencies = ["python-telegram (==2.0.0)", "standard-mailcap (>=3.13.0)", "qrcode (>=8.0)"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",

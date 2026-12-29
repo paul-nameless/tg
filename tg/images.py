@@ -1,7 +1,6 @@
 import base64
 import curses
 import fcntl
-import io
 import logging
 import math
 import os
@@ -16,7 +15,7 @@ from functools import lru_cache
 from queue import SimpleQueue
 from typing import Any, NamedTuple
 
-from tg import config, utils
+from tg import config, convert, utils
 from tg.msg import MsgProxy
 from tg.tdlib import Tdlib, result_update
 
@@ -41,7 +40,7 @@ SPARE_ROW = 0.25
 CHUNK = 4096
 PRIORITY = 24
 TDLIB_TIMEOUT = 10
-FORMATS = ("JPEG", "PNG", "WEBP")
+WORKERS = 3
 THUMBNAILS = {
     "messageVideo": "video",
     "messageAnimation": "animation",
@@ -61,16 +60,21 @@ class Still(NamedTuple):
     file: dict[str, Any]
     width: int
     height: int
+    is_round: bool = False
 
 
 class Thumb(NamedTuple):
-    png: bytes
+    data: bytes
     box: Size
     cell: Size
 
     @property
+    def size(self) -> Size:
+        return self.box[0] * self.cell[0], self.box[1] * self.cell[1]
+
+    @property
     def memory(self) -> int:
-        return self.box[0] * self.cell[0] * self.box[1] * self.cell[1] * 4
+        return self.size[0] * self.size[1] * 4
 
 
 @dataclass
@@ -78,7 +82,9 @@ class Want:
     path: str
     box: Size
     cell: Size
+    is_round: bool
     msg: tuple[int, int] | None
+    busy: bool = False
 
 
 @dataclass
@@ -107,7 +113,12 @@ def stills(msg: MsgProxy) -> list[Still]:
         if (thumbnail.get("format") or {}).get("@type") in STILL_FORMATS:
             found = [(thumbnail.get("file"), thumbnail)]
     sizes = [
-        Still(file, size.get("width", 0), size.get("height", 0))
+        Still(
+            file,
+            size.get("width", 0),
+            size.get("height", 0),
+            kind == "messageVideoNote",
+        )
         for file, size in found
         if file
     ]
@@ -126,28 +137,15 @@ def fit(width: int, height: int, cols: int, rows: int, cell: Size) -> Size:
     return min(cols, max(1, math.ceil(width * scale / cell[0]))), rows
 
 
-def render(path: str, box: Size, cell: Size) -> bytes:
-    from PIL import Image
-
-    size = (box[0] * cell[0], box[1] * cell[1])
-    with Image.open(path, formats=FORMATS) as image:
-        image.thumbnail(size)
-        canvas = Image.new("RGBA", size)
-        canvas.paste(image.convert("RGBA"))
-    png = io.BytesIO()
-    canvas.save(png, "PNG", compress_level=1)
-    return png.getvalue()
-
-
 @lru_cache(maxsize=1024)
 def cells(row: int, cols: int) -> str:
     return "".join(PLACEHOLDER + MARKS[row] + mark for mark in MARKS[:cols])
 
 
 def transmit(image_id: int, thumb: Thumb) -> str:
-    data = base64.b64encode(thumb.png).decode()
-    cols, rows = thumb.box
-    keys = f"a=T,U=1,f=100,i={image_id},c={cols},r={rows},"
+    data = base64.b64encode(thumb.data).decode()
+    (cols, rows), (width, height) = thumb.box, thumb.size
+    keys = f"a=T,U=1,f=32,o=z,s={width},v={height},i={image_id},c={cols},r={rows},"
     out = []
     for start in range(0, len(data), CHUNK):
         more = int(start + CHUNK < len(data))
@@ -172,8 +170,12 @@ def cell_size() -> Size:
 
 
 def supported() -> bool:
-    """Whether this terminal and curses can both draw image placeholders"""
-    if not utils.IMAGES or not config.IMAGE_ROWS or curses.COLORS < 256:
+    """Whether there is ffmpeg, and a terminal and curses that draw placeholders"""
+    wanted = config.SHOW_IMAGES and config.IMAGE_ROWS
+    if not wanted or not utils.IMAGES or curses.COLORS < 256:
+        return False
+    if not convert.available():
+        log.info("No ffmpeg, pictures are not shown")
         return False
     try:
         pad = curses.newpad(1, 4)
@@ -203,7 +205,8 @@ class Images:
         self.slots: OrderedDict[int, Slot] = OrderedDict()
         self.later: list[tuple[Slot, Thumb]] = []
         self.jobs: SimpleQueue[int] = SimpleQueue()
-        self.worker: threading.Thread | None = None
+        self.workers: list[threading.Thread] = []
+        self.converter = convert.Converter()
 
     def begin(self) -> None:
         """Start a new frame, dropping thumbnails that weren't used for long"""
@@ -271,11 +274,12 @@ class Images:
         is_main = msg.get_doc(msg.msg).get("id") == file_id
         key = (msg.chat_id, msg.msg_id) if is_main else None
         path = downloaded_path(still.file)
-        self.wanted[file_id] = Want(path, box, self.cell, key)
+        self.wanted[file_id] = Want(path, box, self.cell, still.is_round, key)
         self.jobs.put(file_id)
-        if self.worker is None:
-            self.worker = threading.Thread(target=self._work, daemon=True)
-            self.worker.start()
+        if len(self.workers) < WORKERS:
+            worker = threading.Thread(target=self._work, daemon=True)
+            self.workers.append(worker)
+            worker.start()
 
     def on_file(self, file: dict[str, Any]) -> None:
         with self.lock:
@@ -294,7 +298,9 @@ class Images:
             try:
                 self._make(file_id)
             except Exception:
-                log.exception("Can't make a thumbnail: file_id=%s", file_id)
+                if self.converter.closed:
+                    return
+                log.warning("No thumbnail for file_id=%s", file_id, exc_info=True)
                 with self.lock:
                     self.bad.add(file_id)
                     self.wanted.pop(file_id, None)
@@ -302,21 +308,25 @@ class Images:
     def _make(self, file_id: int) -> None:
         with self.lock:
             want = self.wanted.get(file_id)
-            if want is None:
+            if want is None or want.busy:
                 return
             if file_id not in self.frame and file_id not in self.last_frame:
                 del self.wanted[file_id]
                 return
-            path, box, cell = want.path, want.box, want.cell
+            want.busy = True
+            path = want.path
         if not os.path.isfile(path):
             path = self._download(file_id, want)
             if not path:
                 return
-        thumb = Thumb(render(path, box, cell), box, cell)
         with self.lock:
-            self.thumbs[file_id] = thumb
+            thumb = Thumb(b"", want.box, want.cell)
+        data = self.converter.convert(path, *thumb.size, want.is_round)
+        with self.lock:
+            want.busy = False
+            self.thumbs[file_id] = thumb._replace(data=data)
             self.thumbs.move_to_end(file_id)
-            if (want.box, want.cell) == (box, cell):
+            if (want.box, want.cell) == (thumb.box, thumb.cell):
                 self.wanted.pop(file_id, None)
             else:
                 want.path = path
@@ -324,6 +334,8 @@ class Images:
         self.on_ready()
 
     def _download(self, file_id: int, want: Want) -> str:
+        with self.lock:
+            want.path = ""
         if want.msg:
             self.downloads.setdefault(file_id, want.msg)
         result = self.tg.download_file(file_id=file_id, priority=PRIORITY)
@@ -337,7 +349,10 @@ class Images:
         file = result_update(result)
         if not file:
             raise OSError("TDLib can't download the file")
-        return downloaded_path(file)
+        with self.lock:
+            path = downloaded_path(file) or want.path
+            want.busy = bool(path)
+        return path
 
     def show(self, file_id: int) -> int:
         """Id of the picture in the terminal, which gets it if it isn't there yet;
@@ -397,7 +412,8 @@ class Images:
                 slot.thumb = None
         self.on_ready()
 
-    def clear(self) -> None:
+    def close(self) -> None:
+        self.converter.close()
         with self.lock:
             for slot in self.slots.values():
                 self._forget(slot)

@@ -124,6 +124,7 @@ CHAT_ROWS = 2
 SELECTED_STYLE = "reverse"
 
 MSG_MAX_LINES: int | None = 10
+SHOW_IMAGES = True
 IMAGE_ROWS = 10
 REACTION_BG: int | None = 238
 REACTION_MINE_BG: int | None = 24

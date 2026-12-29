@@ -84,7 +84,7 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
     try:
         controller.draw()
     finally:
-        msg_view.images.clear()
+        msg_view.images.close()
 
 
 def run_tui() -> None:

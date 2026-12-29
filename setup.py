@@ -27,7 +27,6 @@ setup(
         "python-telegram==2.0.0",
         "standard-mailcap>=3.13.0",
         "qrcode>=8.0",
-        "pillow>=11.0",
     ],
     extras_require={"rtl": ["arabic-reshaper>=3.0.0", "python-bidi>=0.6.0"]},
 )

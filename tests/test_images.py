@@ -1,5 +1,4 @@
 import base64
-import io
 import os
 import re
 import tempfile
@@ -7,10 +6,9 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from PIL import Image
-
 from tests.helpers import msg, msg_view, row_text
 from tg import config, images, utils
+from tg.convert import ConvertError
 from tg.images import IDS, PLACEHOLDER, Images, Thumb, fit, stills
 from tg.msg import MsgProxy
 from tg.update_handlers import update_file
@@ -113,7 +111,7 @@ class ImagesCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = os.path.join(folder.name, "photo.jpg")
-        Image.new("RGB", (800, 600), "red").save(self.path)
+        open(self.path, "w").close()
         self.images = self.make_images()
 
     def make_images(self) -> Images:
@@ -122,7 +120,9 @@ class ImagesCase(unittest.TestCase):
         self.download = MagicMock(return_value=answer)
         made = Images(MagicMock(download_file=self.download), {})
         made.enabled = True
-        made.worker = MagicMock()
+        made.workers = [MagicMock()] * images.WORKERS
+        self.convert = MagicMock(return_value=b"pixels")
+        made.converter = MagicMock(convert=self.convert, closed=False)
         made.on_ready = self.ready
         made.begin()
         return made
@@ -135,10 +135,10 @@ class ImagesCase(unittest.TestCase):
             self.images._make(self.images.jobs.get())
 
     def add_thumb(self, file_id: int, side: int = 1) -> None:
-        self.images.thumbs[file_id] = Thumb(b"png", (side, side), CELL)
+        self.images.thumbs[file_id] = Thumb(b"pixels", (side, side), CELL)
 
     def sent(self) -> list[int]:
-        found = re.findall(r"a=T,U=1,f=100,i=(\d+),", "".join(self.written))
+        found = re.findall(r"a=T,U=1,.*?,i=(\d+),", "".join(self.written))
         self.written.clear()
         return [int(image_id) for image_id in found]
 
@@ -163,11 +163,18 @@ class PrepareTest(ImagesCase):
         self.assertEqual(self.find(content), (3, (30, 10)))
         self.download.assert_not_called()
 
-    def test_png_keeps_proportions_and_fills_the_cells(self) -> None:
-        png = images.render(self.path, (40, 10), CELL)
-        with Image.open(io.BytesIO(png)) as image:
-            self.assertEqual(image.size, (640, 360))
-            self.assertEqual(image.getbbox(), (0, 0, 480, 360))
+    def test_converts_to_the_size_of_the_cells(self) -> None:
+        content = photo(sizes=((800, 600),))
+        content["photo"]["sizes"][0]["photo"] = file(2, self.path)
+        self.find(content)
+        self.work()
+        self.convert.assert_called_once_with(self.path, 480, 360, False)
+
+    def test_video_notes_are_round(self) -> None:
+        content = thumbnailed("messageVideoNote", "video_note", "thumbnailFormatJpeg")
+        self.assertTrue(stills(MsgProxy(msg(content)))[0].is_round)
+        content = thumbnailed("messageVideo", "video", "thumbnailFormatJpeg")
+        self.assertFalse(stills(MsgProxy(msg(content)))[0].is_round)
 
     def test_deleted_file_is_downloaded_again(self) -> None:
         self.find(photo(sizes=((800, 600),)) | {"photo": self.gone()})
@@ -179,16 +186,48 @@ class PrepareTest(ImagesCase):
         size = {"photo": file(2, "/no/such/file.jpg"), "width": 800, "height": 600}
         return {"sizes": [size]}
 
-    def test_broken_file_is_not_tried_again(self) -> None:
-        self.images.jobs = MagicMock()
-        self.images.jobs.get.side_effect = [2, SystemExit]
-        self.download.return_value.error = True
+    def test_failures_are_logged_and_not_tried_again(self) -> None:
+        here = photo(sizes=((800, 600),))
+        here["photo"]["sizes"][0]["photo"] = file(2, self.path)
+        for content in (photo(first_id=5), here):
+            self.download.return_value.error = True
+            self.convert.side_effect = ConvertError("broken")
+            self.find(content)
+            jobs = [self.images.jobs.get(), SystemExit]
+            with (
+                patch.object(self.images, "jobs", MagicMock()) as queue,
+                self.assertLogs("tg.images", "WARNING"),
+                self.assertRaises(SystemExit),
+            ):
+                queue.get.side_effect = jobs
+                self.images._work()
+            self.assertIsNone(self.find(content))
+            self.assertTrue(self.images.jobs.empty())
+
+    def test_one_picture_is_converted_once_at_a_time(self) -> None:
+        content = photo(sizes=((800, 600),))
+        self.find(content)
+        self.work()
+
+        def convert(*_: Any) -> bytes:
+            self.images.on_file(file(1, self.path))
+            self.images._make(self.images.jobs.get())
+            return b"pixels"
+
+        self.convert.side_effect = convert
+        self.images.on_file(file(1, self.path))
+        self.work()
+        self.convert.assert_called_once()
+
+    def test_download_that_ends_before_the_answer(self) -> None:
+        def download(**_: Any) -> MagicMock:
+            self.images.on_file(file(2, self.path))
+            return MagicMock(error=False, update=file(2))
+
+        self.download.side_effect = download
         self.find(photo())
-        with self.assertLogs("tg.images", "ERROR"), self.assertRaises(SystemExit):
-            self.images._work()
-        self.images.jobs.put.reset_mock()
-        self.assertIsNone(self.find(photo()))
-        self.images.jobs.put.assert_not_called()
+        self.work()
+        self.assertEqual(self.find(photo()), (2, (30, 10)))
 
     def test_photos_scrolled_away_are_not_downloaded(self) -> None:
         self.find(photo())
@@ -240,14 +279,14 @@ class PrepareTest(ImagesCase):
 
 class TerminalTest(ImagesCase):
     def test_sent_once_in_valid_pieces(self) -> None:
-        png = bytes(range(256)) * 40
-        self.images.thumbs[5] = Thumb(png, (30, 10), CELL)
+        data = bytes(range(256)) * 40
+        self.images.thumbs[5] = Thumb(data, (30, 10), CELL)
         self.assertEqual(self.images.show(5), IDS[0])
         pieces = re.findall(r"\x1b_G([^;]*);([^\x1b]*)\x1b\\", self.written[0])
-        keys = f"a=T,U=1,f=100,i={IDS[0]},c=30,r=10,q=2,m=1"
+        keys = f"a=T,U=1,f=32,o=z,s=480,v=360,i={IDS[0]},c=30,r=10,q=2,m=1"
         self.assertEqual(pieces[0][0], keys)
         self.assertEqual([k for k, _ in pieces[1:]], ["q=2,m=1", "q=2,m=1", "q=2,m=0"])
-        self.assertEqual(base64.b64decode("".join(d for _, d in pieces)), png)
+        self.assertEqual(base64.b64decode("".join(d for _, d in pieces)), data)
         self.images.show(5)
         self.assertEqual(len(self.written), 1)
 
@@ -267,7 +306,7 @@ class TerminalTest(ImagesCase):
         self.add_thumb(5)
         self.suspended = True
         self.images.show(5)
-        self.images.clear()
+        self.images.close()
         self.assertEqual(self.written, [])
         self.suspended = False
         self.images.show(5)
@@ -300,7 +339,7 @@ class TerminalTest(ImagesCase):
     def test_quit_frees_them(self) -> None:
         self.add_thumb(5)
         self.images.show(5)
-        self.images.clear()
+        self.images.close()
         self.assertEqual(self.written[-1], images.delete(IDS[0]))
         self.assertEqual(self.images.slots, {})
 
@@ -357,6 +396,25 @@ class SupportTest(unittest.TestCase):
             self.assertTrue(utils.draws_images(f"\x1bP>|{name}\x1b\\".encode()))
         for reply in (b"", b"\x1bP>|tmux 3.5a\x1b\\", b"\x1bP>|WezTerm 2026\x1b\\"):
             self.assertFalse(utils.draws_images(reply))
+
+    def test_needs_the_setting_the_terminal_and_ffmpeg(self) -> None:
+        pad = MagicMock()
+        pad.getyx.return_value = (0, 2)
+        for shown, rows, terminal, ffmpeg, expected in (
+            (True, 10, True, "/bin/ffmpeg", True),
+            (False, 10, True, "/bin/ffmpeg", False),
+            (True, 0, True, "/bin/ffmpeg", False),
+            (True, 10, False, "/bin/ffmpeg", False),
+            (True, 10, True, None, False),
+        ):
+            with (
+                patch.multiple(config, SHOW_IMAGES=shown, IMAGE_ROWS=rows),
+                patch.object(utils, "IMAGES", terminal),
+                patch.object(images, "curses", MagicMock(COLORS=256)) as curses,
+                patch("tg.convert.shutil.which", return_value=ffmpeg),
+            ):
+                curses.newpad.return_value = pad
+                self.assertEqual(images.supported(), expected)
 
     def test_frames_are_marked_only_with_images(self) -> None:
         for enabled, marks in ((True, ["\x1b[?2026h", "\x1b[?2026l"]), (False, [])):

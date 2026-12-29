@@ -314,7 +314,7 @@ class View:
         curses.use_default_colors()
         # init white color first to initialize colors correctly
         get_color(white, -1)
-        msg_view.images.enabled = images.supported()
+        utils.IMAGES = msg_view.images.enabled = images.supported()
 
         utils.mouse(True)
         utils.theme_reports(True)

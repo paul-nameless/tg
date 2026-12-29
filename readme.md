@@ -27,7 +27,7 @@ More in [Command line and agents](#command-line-and-agents).
 - reactions: shown under msgs, react with `+`, notified when someone reacts to yours
 - bot buttons: press them with `x`
 - reply, edit, forward, delete, send messages, write long ones in vim
-- thumbnails of photos, videos and stickers right in the chat, in kitty, Ghostty and other terminals with kitty image placeholders
+- thumbnails of photos, videos and stickers right in the chat (see optional dependencies)
 - view media: photos, videos, voice/video notes, documents, stickers, polls, link previews
 - mouse: click a chat to open it, scroll with the wheel
 - Nerd Font or emoji icons for message kinds and chat flags, chat names colored by type (group, channel, secret, bot)
@@ -48,7 +48,7 @@ To use tg, you'll need to have the following installed:
 ## Optional dependencies
 
 - [terminal-notifier](https://github.com/julienXX/terminal-notifier) - for Mac (used by default). You can change it to [dunst](https://github.com/dunst-project/dunst) for Linux or any other notifications program (see `NOTIFY_CMD` in configuration)
-- [ffmpeg](https://ffmpeg.org/) - to record voice msgs and upload videos.
+- [ffmpeg](https://ffmpeg.org/) - to record voice msgs, upload videos and show thumbnails in chats. Thumbnails also need a terminal that draws kitty graphics placeholders: kitty, Ghostty or Gatito. `SHOW_IMAGES = False` turns them off.
 - [tdlib](https://tdlib.github.io/td/build.html?language=Python) - only if the TDLib bundled with python-telegram doesn't work on your platform. Build it and set `TDLIB_PATH` in config (or `PYTHON_TELEGRAM_TDLIB_PATH` env var). Homebrew's `tdlib` is too old.
 - to open `stickers` and `animated` ones (thumbnail preview) you need to set in mailcap appropriate handler and have app which will open `webp` file:
   ```ini
@@ -308,7 +308,9 @@ BUTTON_FZF_OPTS = (
 # collapse longer messages unless selected, None shows them in full
 MSG_MAX_LINES = 10
 
-# height in lines of the thumbnails under photos, videos and stickers, 0 turns them off
+# thumbnails under photos, videos and stickers, needs ffmpeg and a terminal that can
+# draw them; IMAGE_ROWS is their biggest height in lines, the width follows
+SHOW_IMAGES = True
 IMAGE_ROWS = 10
 
 # reshape Arabic/Persian text for terminals without BiDi support (needs tg[rtl])
