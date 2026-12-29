@@ -27,7 +27,7 @@ More in [Command line and agents](#command-line-and-agents).
 - reactions: shown under msgs, react with `+`, notified when someone reacts to yours
 - bot buttons: press them with `x`
 - reply, edit, forward, delete, send messages, write long ones in vim
-- thumbnails of photos, videos, stickers and link previews right in the chat (see optional dependencies)
+- thumbnails of photos, videos, static stickers and link previews right in the chat (see optional dependencies)
 - view media: photos, videos, voice/video notes, documents, stickers, polls, link previews
 - mouse: click a chat to open it, scroll with the wheel
 - Nerd Font or emoji icons for message kinds and chat flags, chat names colored by type (group, channel, secret, bot)

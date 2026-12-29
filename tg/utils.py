@@ -414,7 +414,11 @@ def is_light(osc_reply: bytes) -> bool | None:
 
 def draws_images(version_reply: bytes) -> bool:
     """Whether the terminal is one that draws kitty image placeholders"""
-    return bool(re.search(rb"(?i)\x1bP>\|[^\x1b]*(kitty|ghostty)", version_reply))
+    match = re.search(rb"\x1bP>\|([^\x1b]*)", version_reply)
+    name = match.group(1).lower() if match else b""
+    if kitty := re.match(rb"kitty\((\d+)\.(\d+)", name):
+        return (int(kitty.group(1)), int(kitty.group(2))) >= (0, 28)
+    return b"kitty" in name or b"ghostty" in name
 
 
 def probe_terminal() -> tuple[bool, bool | None, bool]:
@@ -434,7 +438,8 @@ def probe_terminal() -> tuple[bool, bool | None, bool]:
         new = termios.tcgetattr(fd)
         new[3] &= ~(termios.ICANON | termios.ECHO)
         termios.tcsetattr(fd, termios.TCSANOW, new)
-        query = "\x1b[>0q\x1b]11;?\x1b\\\r\u26a0\ufe0f\U0001f468\u200d\U0001f469\x1b[6n"
+        query = "\x1b[>0q" if config.SHOW_IMAGES else ""
+        query += "\x1b]11;?\x1b\\\r\u26a0\ufe0f\U0001f468\u200d\U0001f469\x1b[6n"
         os.write(fd, query.encode())
         while not re.search(rb"\x1b\[\d+;\d+R", resp):
             if not select.select([fd], [], [], 0.5)[0]:

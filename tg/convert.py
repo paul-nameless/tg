@@ -5,7 +5,8 @@ import zlib
 
 TIMEOUT = 10
 MAX_BYTES = 20 * 1024 * 1024
-MAX_PIXELS = 50_000_000
+MAX_PIXELS = 10_000_000
+MAX_JPEG_PIXELS = 50_000_000
 FORMATS = {
     b"\xff\xd8\xff": "jpeg_pipe",
     b"\x89PNG": "png_pipe",
@@ -32,7 +33,9 @@ def command(demuxer: str, width: int, height: int, is_round: bool) -> list[str]:
         f"scale=w='min(iw,{width})':h='min(ih,{height})'"
         ":force_original_aspect_ratio=decrease"
     )
+    max_pixels = MAX_PIXELS
     if demuxer == "jpeg_pipe":
+        max_pixels = MAX_JPEG_PIXELS
         filters = [scale, "format=gbrap"]
     else:
         filters = ["format=gbrap", "premultiply=inplace=1", scale]
@@ -42,7 +45,7 @@ def command(demuxer: str, width: int, height: int, is_round: bool) -> list[str]:
     filters += ["format=rgba", f"pad={width}:{height}:0:0:color=black@0"]
     return [
         *("ffmpeg", "-v", "error", "-nostdin", "-threads", "1"),
-        *("-protocol_whitelist", "pipe", "-max_pixels", str(MAX_PIXELS)),
+        *("-protocol_whitelist", "pipe", "-max_pixels", str(max_pixels)),
         *("-f", demuxer, "-i", "pipe:0", "-vf", ",".join(filters)),
         *("-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"),
     ]

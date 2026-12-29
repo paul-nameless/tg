@@ -202,23 +202,51 @@ class PrepareTest(ImagesCase):
         size = {"photo": file(2, "/no/such/file.jpg"), "width": 800, "height": 600}
         return {"sizes": [size]}
 
-    def test_failures_are_logged_and_not_tried_again(self) -> None:
+    def run_worker(self) -> None:
+        jobs = [self.images.jobs.get(), SystemExit]
+        with (
+            patch.object(self.images, "jobs", MagicMock()) as queue,
+            self.assertLogs("tg.images", "WARNING"),
+            self.assertRaises(SystemExit),
+        ):
+            queue.get.side_effect = jobs
+            self.images._work()
+
+    def test_broken_pictures_are_given_up(self) -> None:
         here = photo(sizes=((800, 600),))
-        here["photo"]["sizes"][0]["photo"] = file(2, self.path)
-        for content in (photo(first_id=5), here):
-            self.download.return_value.error = True
-            self.convert.side_effect = ConvertError("broken")
+        here["photo"]["sizes"][0]["photo"] = file(1, self.path)
+        self.convert.side_effect = ConvertError("broken")
+        for _ in range(images.MAX_TRIES):
+            self.find(here)
+            self.run_worker()
+        self.assertIsNone(self.find(here))
+        self.assertTrue(self.images.jobs.empty())
+
+    def test_failed_downloads_are_given_up(self) -> None:
+        content = photo(sizes=((800, 600),))
+        for _ in range(images.MAX_TRIES + 2):
             self.find(content)
-            jobs = [self.images.jobs.get(), SystemExit]
-            with (
-                patch.object(self.images, "jobs", MagicMock()) as queue,
-                self.assertLogs("tg.images", "WARNING"),
-                self.assertRaises(SystemExit),
-            ):
-                queue.get.side_effect = jobs
-                self.images._work()
-            self.assertIsNone(self.find(content))
-            self.assertTrue(self.images.jobs.empty())
+            self.work()
+            self.images.on_file(file(1))
+        self.assertEqual(self.download.call_count, images.MAX_TRIES)
+        self.assertEqual(self.images.downloads, {})
+
+    def test_download_of_the_user_stays_registered(self) -> None:
+        self.images.downloads[1] = (1, 1)
+        self.find(photo(sizes=((800, 600),)))
+        self.work()
+        self.images.on_file(file(1))
+        self.assertEqual(self.images.downloads, {1: (1, 1)})
+
+    def test_failure_that_ends_before_the_answer(self) -> None:
+        def download(**_: Any) -> MagicMock:
+            self.images.on_file(file(2))
+            return MagicMock(error=False, update=file(2))
+
+        self.download.side_effect = download
+        self.find(photo())
+        self.work()
+        self.assertEqual(self.images.wanted, {})
 
     def test_one_picture_is_converted_once_at_a_time(self) -> None:
         content = photo(sizes=((800, 600),))
@@ -253,14 +281,6 @@ class PrepareTest(ImagesCase):
         self.download.assert_not_called()
         self.assertEqual(self.images.wanted, {})
 
-    def test_failed_download_can_be_asked_again(self) -> None:
-        self.find(photo())
-        self.work()
-        self.images.on_file(file(2))
-        self.find(photo())
-        self.work()
-        self.assertEqual(self.download.call_count, 2)
-
     def test_old_picture_stays_until_the_resized_one_is_ready(self) -> None:
         content = photo(sizes=((800, 600),))
         content["photo"]["sizes"][0]["photo"] = file(2, self.path)
@@ -270,6 +290,16 @@ class PrepareTest(ImagesCase):
             self.assertEqual(self.find(content), (2, (30, 10)))
             self.work()
             self.assertEqual(self.find(content), (2, (15, 5)))
+
+    def test_small_picture_stays_until_the_bigger_file_is_here(self) -> None:
+        self.images.on_file(file(2, self.path))
+        self.find(photo())
+        self.images.on_file(file(2, self.path))
+        self.work()
+        with patch.object(images, "cell_size", lambda: (32, 72)):
+            self.images.begin()
+            self.assertEqual(self.find(photo()), (2, (30, 10)))
+            self.assertIn(3, self.images.wanted)
 
     def test_only_the_main_file_updates_the_msg(self) -> None:
         self.find(photo())
@@ -294,6 +324,15 @@ class PrepareTest(ImagesCase):
             self.add_thumb(file_id)
         self.images.begin()
         self.assertEqual(len(self.images.thumbs), images.KEEP)
+
+    def test_old_download_does_not_touch_an_edited_msg(self) -> None:
+        controller = MagicMock()
+        edited = msg(photo(first_id=20, sizes=((800, 600),)))
+        controller.model.msgs.msgs = {1: {1: edited}}
+        controller.model.downloads = {2: (1, 1)}
+        update_file(controller, {"file": file(2, self.path)})
+        self.assertEqual(edited["content"]["photo"]["sizes"][0]["photo"], file(20))
+        self.assertEqual(controller.model.downloads, {})
 
     def test_file_updates_reach_the_pictures(self) -> None:
         controller = MagicMock()
@@ -362,6 +401,15 @@ class TerminalTest(ImagesCase):
         shown = [self.images.show(file_id) for file_id in range(len(IDS) + 1)]
         self.assertEqual(shown, [*IDS, 0])
 
+    def test_ctrl_z_waits_only_while_sending(self) -> None:
+        during: list[bool] = []
+        self.add_thumb(5)
+        with patch.object(
+            utils, "write_terminal", lambda _: during.append(self.images.sending)
+        ):
+            self.images.show(5)
+        self.assertEqual((during, self.images.sending), ([True], False))
+
     def test_quit_frees_them(self) -> None:
         self.add_thumb(5)
         self.images.show(5)
@@ -418,10 +466,11 @@ class MsgRowsTest(ImagesCase):
 
 class SupportTest(unittest.TestCase):
     def test_only_terminals_known_to_draw_placeholders(self) -> None:
-        for name in ("gatito 0.1 kitty-graphics", "kitty(0.40.0)", "ghostty 1.2"):
+        for name in ("gatito 0.1 kitty-graphics", "kitty(0.28.0)", "ghostty 1.2"):
             self.assertTrue(utils.draws_images(f"\x1bP>|{name}\x1b\\".encode()))
-        for reply in (b"", b"\x1bP>|tmux 3.5a\x1b\\", b"\x1bP>|WezTerm 2026\x1b\\"):
-            self.assertFalse(utils.draws_images(reply))
+        for name in ("tmux 3.5a", "WezTerm 2026", "kitty(0.26.5)"):
+            self.assertFalse(utils.draws_images(f"\x1bP>|{name}\x1b\\".encode()))
+        self.assertFalse(utils.draws_images(b""))
 
     def test_needs_the_setting_the_terminal_and_ffmpeg(self) -> None:
         pad = MagicMock()

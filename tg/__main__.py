@@ -42,13 +42,13 @@ def run(tg: Tdlib, title_cmd: "TitleCmd | None", stdscr: window) -> None:
     signal.signal(signal.SIGWINCH, controller.resize_handler)
 
     def stop_signal_handler(sig: int, frame: FrameType | None) -> None:
-        controller.queue.put(stop)
+        if msg_view.images.sending:
+            controller.queue.put(partial(stop_signal_handler, sig, frame))
+            return
+        with utils.SCREEN_LOCK:
+            stop()
 
     def stop() -> None:
-        with utils.SCREEN_LOCK:
-            stop_process()
-
-    def stop_process() -> None:
         suspended = curses.isendwin()
         was_on = utils.mouse(False)
         utils.theme_reports(False)

@@ -8,7 +8,7 @@ import struct
 import sys
 import termios
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -41,6 +41,7 @@ CHUNK = 4096
 PRIORITY = 24
 TDLIB_TIMEOUT = 10
 WORKERS = 3
+MAX_TRIES = 3
 THUMBNAILS = {
     "messageVideo": "video",
     "messageAnimation": "animation",
@@ -85,6 +86,8 @@ class Want:
     is_round: bool
     msg: tuple[int, int] | None
     busy: bool = False
+    failed: bool = False
+    registered: bool = False
 
 
 @dataclass
@@ -174,7 +177,7 @@ def cell_size() -> Size:
     except (OSError, ValueError):
         return CELL
     rows, cols, width, height = struct.unpack("HHHH", size)
-    if not rows or width < cols or height < rows:
+    if not rows or not cols or width < cols or height < rows:
         return CELL
     return width // cols, height // rows
 
@@ -208,7 +211,8 @@ class Images:
         self.cell = CELL
         self.thumbs: OrderedDict[int, Thumb] = OrderedDict()
         self.wanted: dict[int, Want] = {}
-        self.bad: set[int] = set()
+        self.failures: Counter[int] = Counter()
+        self.sending = False
         self.frame: set[int] = set()
         self.last_frame: set[int] = set()
         self.shown: set[int] = set()
@@ -254,13 +258,16 @@ class Images:
             box = fit(still.width, still.height, cols, rows, self.cell)
             self.frame.add(file_id)
             thumb = self.thumbs.get(file_id)
-            if thumb:
-                self.thumbs.move_to_end(file_id)
             if not thumb or (thumb.box, thumb.cell) != (box, self.cell):
                 self._want(still, box, msg)
-            if not thumb or thumb.box[0] > width:
-                return None
-            return file_id, thumb.box
+            for ready in (still, *options):
+                file_id = ready.file["id"]
+                thumb = self.thumbs.get(file_id)
+                if thumb and thumb.box[0] <= width:
+                    self.frame.add(file_id)
+                    self.thumbs.move_to_end(file_id)
+                    return file_id, thumb.box
+            return None
 
     def _pick(self, options: list[Still], cols: int, rows: int) -> Still:
         largest = options[-1]
@@ -276,7 +283,7 @@ class Images:
 
     def _want(self, still: Still, box: Size, msg: MsgProxy) -> None:
         file_id = still.file["id"]
-        if file_id in self.bad:
+        if self.failures[file_id] >= MAX_TRIES:
             return
         if want := self.wanted.get(file_id):
             want.box, want.cell = box, self.cell
@@ -300,7 +307,17 @@ class Images:
                 want.path = path
                 self.jobs.put(file["id"])
             elif not file["local"].get("is_downloading_active"):
-                del self.wanted[file["id"]]
+                want.failed = True
+                if not want.busy:
+                    self._fail(file["id"])
+
+    def _fail(self, file_id: int) -> None:
+        """Stop trying until the msg is drawn again, for good after MAX_TRIES"""
+        with self.lock:
+            self.failures[file_id] += 1
+            want = self.wanted.pop(file_id, None)
+            if want and want.registered:
+                self.downloads.pop(file_id, None)
 
     def _work(self) -> None:
         while True:
@@ -311,9 +328,7 @@ class Images:
                 if self.converter.closed:
                     return
                 log.warning("No thumbnail for file_id=%s", file_id, exc_info=True)
-                with self.lock:
-                    self.bad.add(file_id)
-                    self.wanted.pop(file_id, None)
+                self._fail(file_id)
 
     def _make(self, file_id: int) -> None:
         with self.lock:
@@ -345,16 +360,16 @@ class Images:
 
     def _download(self, file_id: int, want: Want) -> str:
         with self.lock:
-            want.path = ""
-        if want.msg:
-            self.downloads.setdefault(file_id, want.msg)
+            want.path, want.failed = "", False
+            if want.msg and file_id not in self.downloads:
+                self.downloads[file_id] = want.msg
+                want.registered = True
         result = self.tg.download_file(file_id=file_id, priority=PRIORITY)
         try:
             result.wait(TDLIB_TIMEOUT)
         except TimeoutError:
             log.warning("TDLib didn't answer downloadFile for file_id=%s", file_id)
-            with self.lock:
-                self.wanted.pop(file_id, None)
+            self._fail(file_id)
             return ""
         file = result_update(result)
         if not file:
@@ -362,6 +377,8 @@ class Images:
         with self.lock:
             path = downloaded_path(file) or want.path
             want.busy = bool(path)
+            if want.failed and not path:
+                self._fail(file_id)
         return path
 
     def show(self, file_id: int) -> int:
@@ -385,10 +402,19 @@ class Images:
             return slot.image_id
 
     def _send(self, slot: Slot, thumb: Thumb) -> None:
+        if slot.thumb is not thumb and self._write(transmit(slot.image_id, thumb)):
+            slot.thumb, slot.lost = thumb, False
+
+    def _write(self, text: str) -> bool:
         with utils.SCREEN_LOCK:
-            if slot.thumb is not thumb and not curses.isendwin():
-                utils.write_terminal(transmit(slot.image_id, thumb))
-                slot.thumb, slot.lost = thumb, False
+            if curses.isendwin():
+                return False
+            self.sending = True
+            try:
+                utils.write_terminal(text)
+            finally:
+                self.sending = False
+            return True
 
     def _take_slot(self, file_id: int, thumb: Thumb) -> Slot | None:
         slot = self.slots.pop(file_id, None)
@@ -397,7 +423,7 @@ class Images:
             if len(self.slots) < len(IDS) and used <= TERMINAL_BYTES:
                 break
             used -= self.slots[old].memory
-            self._forget(self.slots.pop(old))
+            self._write(delete(self.slots.pop(old).image_id))
         taken = {s.image_id for s in self.slots.values()}
         image_id = (
             slot.image_id if slot else next((i for i in IDS if i not in taken), 0)
@@ -406,11 +432,6 @@ class Images:
             return None
         self.slots[file_id] = Slot(image_id, thumb.memory)
         return self.slots[file_id]
-
-    def _forget(self, slot: Slot) -> None:
-        with utils.SCREEN_LOCK:
-            if not curses.isendwin():
-                utils.write_terminal(delete(slot.image_id))
 
     def resend(self) -> None:
         """Send the pictures on screen again: the terminal may have lost them"""
@@ -426,7 +447,7 @@ class Images:
         self.converter.close()
         with self.lock:
             for slot in self.slots.values():
-                self._forget(slot)
+                self._write(delete(slot.image_id))
             self.slots.clear()
 
 
