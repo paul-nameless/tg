@@ -41,6 +41,7 @@ WINDOW = 50
 PINS_TIMEOUT = 5
 UNREAD_TIMEOUT = 5
 MEMBERS_TIMEOUT = 5
+REACTIONS_TIMEOUT = 5
 UNREAD_PAGES = 5
 PINS_PAGES = 5
 
@@ -627,6 +628,23 @@ class Model:
             if (sender := member.get("member_id") or {}).get("@type")
             == "messageSenderUser"
             and not self.is_me(sender["user_id"])
+        ]
+
+    def added_reactions(self, msg: MsgProxy) -> list[dict[str, Any]]:
+        """Reactions to the msg with their senders, newest first: all that
+        Telegram tells, else the few last senders that came with the msg"""
+        result = self.tg.get_message_added_reactions(msg.chat_id, msg.msg_id)
+        try:
+            result.wait(timeout=REACTIONS_TIMEOUT)
+            added = result_update(result).get("reactions")
+        except TimeoutError:
+            added = None
+        if added:
+            return added
+        return [
+            {"type": reaction.get("type"), "sender_id": sender}
+            for reaction in msg.reactions
+            for sender in reaction.get("recent_sender_ids") or []
         ]
 
     def can_post_in_channel(self, chat: dict[str, Any]) -> bool:
