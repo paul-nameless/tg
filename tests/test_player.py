@@ -229,9 +229,9 @@ class SpeedAndKeysTest(unittest.TestCase):
 
     def test_taken_key_falls_back_to_free_default(self) -> None:
         with patch.object(config, "PLAYER_KEY", "p"):
-            self.assertEqual(free_key("PLAYER_KEY", "w"), "w")
-        with patch.object(config, "PLAYER_KEY", "w"):
-            self.assertEqual(free_key("PLAYER_KEY", "."), "w")
+            self.assertEqual(free_key("PLAYER_KEY", "b"), "b")
+        with patch.object(config, "PLAYER_KEY", "b"):
+            self.assertEqual(free_key("PLAYER_KEY", "."), "b")
         with patch.object(config, "PALETTE_KEY", "p"):
             self.assertIsNone(free_key("PALETTE_KEY", "j"))
 

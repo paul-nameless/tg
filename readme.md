@@ -24,7 +24,7 @@ More in [Command line and agents](#command-line-and-agents).
 - record and send voice msgs from your default mic
 - attach files with yazi, ranger or nnn: pictures, documents, audio, video, several at once
 - secret chats and new groups
-- reactions: shown under msgs, react with `+`, notified when someone reacts to yours
+- reactions: shown under msgs, react with `+`, see who reacted with `w`, notified when someone reacts to yours
 - bot buttons: press them with `x`
 - reply, edit, forward, delete, send messages, write long ones in vim
 - thumbnails of photos, videos, static stickers and link previews right in the chat (see optional dependencies)
@@ -412,6 +412,7 @@ Press `?` or `;` in the chats or msgs pane to list every command with its key in
 - `o`: open the url in the msg, pick one in `fzf` when there are several
 - `x`: press a bot button of the msg, choose it in `fzf` by its number or text, or with arrows, then Enter; bot buttons are drawn under the msg like reactions
 - `+`: react to msg, choose an emoji in `fzf` (choose your reaction again to remove it)
+- `w`: who reacted to msg, where Telegram tells it (private chats and not too big groups)
 - `]`: next chat
 - `[`: prev chat
 - `u`: show user info (username, bio, phone, etc.)

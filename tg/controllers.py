@@ -1444,6 +1444,41 @@ class Controller:
             return self.present_error(f"Reaction failed: {error}")
         self.present_info(f"Reacted {picked}" if add else f"Removed {picked}")
 
+    @bind(msg_handler, ["w"])
+    def show_reactions(self) -> None:
+        """Show who reacted to the msg"""
+        msg = MsgProxy(self.model.current_msg)
+        total = sum(reaction.get("total_count", 0) for reaction in msg.reactions)
+        if not total:
+            return self.present_info("No reactions")
+        rows = [self.reactor(added) for added in self.model.added_reactions(msg)]
+        if not rows:
+            return self.present_info("Telegram doesn't tell who reacted here")
+        if total > len(rows):
+            rows.append(f"… and {total - len(rows)} more")
+        with suspend(self.view) as s:
+            s.run_with_input(config.VIEW_TEXT_CMD, "\n".join(rows))
+
+    def reactor(self, added: dict[str, Any]) -> str:
+        """Reaction with the name and the username of who added it"""
+        sender = added.get("sender_id") or {}
+        user_id = sender.get("user_id", 0)
+        name = handle = ""
+        if added.get("is_outgoing") or self.model.is_me(user_id):
+            name = "You"
+        elif user_id:
+            user = self.model.users.get_user(user_id)
+            names = (user.get("first_name", ""), user.get("last_name", ""))
+            name = " ".join(" ".join(names).split())
+            handle = username(user)
+            if not name and not handle:
+                name = self.model.users.get_user_label(user_id)
+        elif chat_id := sender.get("chat_id"):
+            name = self.model.chats.title_of(chat_id)
+        label = reaction_label(added.get("type") or {})
+        parts = (label, clean(name), f"@{handle}" if handle else "")
+        return " ".join(part for part in parts if part)
+
     @bind(msg_handler, ["e"])
     def edit_msg(self) -> None:
         """Edit your msg in the input line (multi-line msgs open in EDITOR)"""

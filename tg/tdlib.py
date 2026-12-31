@@ -513,6 +513,18 @@ class Tdlib(Telegram):
             data.update(is_big=False, update_recent_reactions=True)
         return self._send_data(data)
 
+    def get_message_added_reactions(
+        self, chat_id: int, message_id: int, limit: int = 100
+    ) -> AsyncResult:
+        data = {
+            "@type": "getMessageAddedReactions",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "offset": "",
+            "limit": limit,
+        }
+        return self._send_data(data)
+
     def get_message_properties(self, chat_id: int, message_id: int) -> AsyncResult:
         data = {
             "@type": "getMessageProperties",
